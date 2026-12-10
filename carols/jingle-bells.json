@@ -1,0 +1,16 @@
+{
+  "track": "Violin I", "transpose": -12, "stretch": 1.16,
+  "phrases": [
+    [["Dash-","0:72","d ae sh"],["ing","1:81","ih ng"],["through","2:79","th r uw"],["the","3:77","dh ah"],["snow","4:72","s n ow"]],
+    [["In","7:72","ih n"],["a","7.5:72","ah"],["one","8:72","w ah n"],["horse","9:81","hh ao r s"],["o-","10:79","ow"],["pen","11:77","p ah n"],["sleigh","12:74","s l ey"]],
+    [["O'er","16:74","ao r"],["the","17:82","dh ah"],["fields","18:81","f iy l d z"],["we","19:79","w iy"],["go","20:76","g ow"]],
+    [["Laugh-","24:84","l ae f"],["ing","25:84","ih ng"],["all","26:82","ao l"],["the","27:79","dh ah"],["way","28:81","w ey"]],
+    [["Bells","32:72","b eh l z"],["on","33:81","aa n"],["bob-","34:79","b aa b"],["tail","35:77","t ey l"],["ring","36:72","r ih ng"]],
+    [["Mak-","40:72","m ey k"],["ing","41:81","ih ng"],["spir-","42:79","s p ih r"],["its","43:77","ih t s"],["bright","44:74","b r ay t"]],
+    [["What","47:74","w ah t"],["fun","48:74","f ah n"],["it","49:82","ih t"],["is","50:81","ih z"],["to","51:79","t uw"],["ride","52:84","r ay d"],["and","53:84","ae n d"],["sing","54:84","s ih ng"],["a","55:84","ah"],["sleigh-","56:86","s l ey"],["ing","57:84","ih ng"],["song","58:82","s ao ng"],["to-","59:79","t ah"],["night","60:77","n ay t"]],
+    [["Jin-","64:81","jh ih ng"],["gle","65:81","g ah l"],["bells","66:81","b eh l z"],["jin-","68:81","jh ih ng"],["gle","69:81","g ah l"],["bells","70:81","b eh l z"],["jin-","72:81","jh ih ng"],["gle","73:84","g ah l"],["all","74:77","ao l"],["the","75.5:79","dh ah"],["way","76:81","w ey"]],
+    [["Oh","80:82","ow"],["what","81:82","w ah t"],["fun","82:82","f ah n"],["it","83:82","ih t"],["is","84:82","ih z"],["to","85:81","t uw"],["ride","86:81","r ay d"],["in","87:81","ih n"],["a","87.5:81","ah"],["one","88:81","w ah n"],["horse","89:79","hh ao r s"],["o-","90:79","ow"],["pen","91:81","p ah n"],["sleigh","92:79","s l ey"],["hey","94:84","hh ey"]],
+    [["Jin-","96:81","jh ih ng"],["gle","97:81","g ah l"],["bells","98:81","b eh l z"],["jin-","100:81","jh ih ng"],["gle","101:81","g ah l"],["bells","102:81","b eh l z"],["jin-","104:81","jh ih ng"],["gle","105:84","g ah l"],["all","106:77","ao l"],["the","107.5:79","dh ah"],["way","108:81","w ey"]],
+    [["Oh","112:82","ow"],["what","113:82","w ah t"],["fun","114:82","f ah n"],["it","115:82","ih t"],["is","116:82","ih z"],["to","117:81","t uw"],["ride","118:81","r ay d"],["in","119:81","ih n"],["a","119.5:81","ah"],["one","120:84","w ah n"],["horse","121:84","hh ao r s"],["o-","122:82","ow"],["pen","123:79","p ah n"],["sleigh","124:77","s l ey"]]
+  ]
+}

@@ -115,6 +115,8 @@ ssh -T VM.exe.xyz 'cat ~/nospeaker/build/install-demo.sh' | sh
 The laptop builds and plays the bundled demo on macOS, or analyzes it on Linux. To use your own local WAV,
 pass arguments to the installer: `| sh -s -- --waveform "$PWD/audio.wav"`.
 
+To turn a MIDI melody into a sung waveform, see [the carol renderer](carols/README.md).
+
 ## 04 / needs
 
 A Force Touch trackpad (built into MacBooks from 2015 on, or a Magic Trackpad 2 or newer), and macOS 12 or
