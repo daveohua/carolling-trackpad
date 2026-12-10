@@ -90,9 +90,12 @@ curl -fsSL https://raw.githubusercontent.com/daveohua/carolling-trackpad/main/se
 ```
 
 `--waveform` accepts standard 16-bit PCM WAV files at 1–192 kHz, including stereo (channels are averaged).
-There is no call to `say`. The motor plays up to three dominant frequencies between 100 Hz and 4 kHz per
-20 ms slice. That's an approximation, not PCM playback: phase and out-of-band frequencies aren't reproduced.
-Use `--external` after the file name for a Magic Trackpad, or `--dry-run` to inspect the frames without opening
+There is no call to `say`. By default the motor plays up to three dominant frequencies between 100 Hz and
+4 kHz per 20 ms slice. For vocals, add `--formants` after the file name to use up to two resonances from the
+same linear-prediction method as the speech path. The upper resonance can reach 4 kHz when present in the
+signal. Unlike the original speech path, waveform formant mode does not retrigger the tones at the detected
+voice pitch. These modes approximate audio rather than replay PCM: phase and out-of-band frequencies aren't
+reproduced. Use `--external` after the file name for a Magic Trackpad, or `--dry-run` to inspect the frames without opening
 any trackpad. To convert another audio format, use `ffmpeg -i input.mp3 -c:a pcm_s16le audio.wav`.
 
 Try this test waveform: 440 Hz and 1,200 Hz together for one second, followed by half a second of silence.

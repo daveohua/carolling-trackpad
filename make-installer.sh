@@ -1,9 +1,13 @@
 #!/bin/sh
 # Package setup, source, and a demo WAV into a single shell script for SSH delivery.
-# Usage: ./make-installer.sh demo.wav > build/install-demo.sh
+# Usage: ./make-installer.sh demo.wav [--formants] > build/install-demo.sh
 set -eu
 
-[ "$#" -eq 1 ] || { printf 'Usage: %s demo.wav\n' "$0" >&2; exit 64; }
+if [ "$#" -ne 1 ] && { [ "$#" -ne 2 ] || [ "$2" != --formants ]; }; then
+    printf 'Usage: %s demo.wav [--formants]\n' "$0" >&2
+    exit 64
+fi
+mode=${2-}
 src=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -30,7 +34,9 @@ cat <<'FOOTER'
 NOSPEAKER_BUNDLE
 tar -xzf "$tmp/bundle.tar.gz" -C "$tmp"
 if [ "$#" -eq 0 ]; then
-    set -- --waveform "$tmp/demo.wav"
+FOOTER
+printf '    set -- --waveform "$tmp/demo.wav"%s\n' "${mode:+ $mode}"
+cat <<'FOOTER'
     if [ "$platform" = Linux ]; then set -- "$@" --dry-run; fi
 fi
 sh "$tmp/setup.sh" -- "$@"

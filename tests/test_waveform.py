@@ -1,6 +1,8 @@
 """Run with: python3 tests/test_waveform.py /path/to/nospeaker"""
 import math
 from pathlib import Path
+import random
+import re
 import struct
 import subprocess
 import sys
@@ -23,8 +25,8 @@ class WaveformCommandTest(unittest.TestCase):
             wav.setparams((2, 2, rate, 0, 'NONE', 'not compressed'))
             wav.writeframes(b''.join(struct.pack('<hh', *sample(i / rate)) for i in range(count)))
 
-    def analyze(self):
-        return subprocess.run([BINARY, '--waveform', self.wav, '--dry-run'],
+    def analyze(self, *options):
+        return subprocess.run([BINARY, '--waveform', self.wav, '--dry-run', *options],
                               capture_output=True, text=True)
 
     def test_two_tones_then_silence(self):
@@ -45,6 +47,30 @@ class WaveformCommandTest(unittest.TestCase):
         self.assertEqual(len(frequencies), 2)
         self.assertAlmostEqual(frequencies[0], 440, delta=2)
         self.assertAlmostEqual(frequencies[1], 1200, delta=2)
+
+    def test_formant_mode_keeps_two_resonances_including_upper_band(self):
+        rate = 16000
+        noise = random.Random(1776)
+        resonators = [(2 * r * math.cos(math.tau * hz / rate), -r * r)
+                      for hz, r in [(610, 0.96), (3700, 0.92)]]
+        y1 = y2 = z1 = z2 = 0.0
+        samples = []
+        for _ in range(rate):
+            excitation = noise.uniform(-1, 1)
+            y = excitation + resonators[0][0] * y1 + resonators[0][1] * y2
+            z = excitation + resonators[1][0] * z1 + resonators[1][1] * z2
+            y2, y1, z2, z1 = y1, y, z1, z
+            samples.append(y / 3 + z)
+        scale = 20000 / max(map(abs, samples))
+        self.write_wav(rate, rate, lambda t: (int(samples[round(rate * t)] * scale),) * 2)
+        result = self.analyze('--formants')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pairs, singles = map(int, re.search(r'(\d+) two-tone frames, (\d+) one-tone frames', result.stdout).groups())
+        self.assertGreater(pairs, 40)
+        self.assertEqual(pairs + singles, 50)
+        low, high = map(float, re.search(r'Strongest frame: ([\d.]+) Hz, ([\d.]+) Hz', result.stdout).groups())
+        self.assertAlmostEqual(low, 610, delta=150)
+        self.assertAlmostEqual(high, 3700, delta=250)
 
     def test_out_of_band_and_partial_frame(self):
         def sample(t):

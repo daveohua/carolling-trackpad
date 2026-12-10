@@ -42,9 +42,9 @@ struct WaveformError: LocalizedError {
 
 private let waveformRates = 1_000...192_000
 
-/// Converts normalized mono samples into 20 ms haptic frames. Each frame keeps the strongest
-/// spectral peaks in the motor's range, not phase or the original audio samples.
-func waveformFrames(samples: [Float], sampleRate: Int) throws -> [WaveformFrame] {
+/// Converts normalized mono samples into 20 ms haptic frames. The default keeps the strongest spectral
+/// peaks; the vocal mode keeps up to two resonances from an LPC spectral envelope instead.
+func waveformFrames(samples: [Float], sampleRate: Int, formants: Bool = false) throws -> [WaveformFrame] {
     guard waveformRates.contains(sampleRate) else { throw WaveformError("Sample rate must be 1–192 kHz.") }
     guard !samples.isEmpty, samples.allSatisfy({ $0.isFinite && abs($0) <= 1 }) else {
         throw WaveformError("Expected nonempty, finite waveform samples in −1…1.")
@@ -59,6 +59,7 @@ func waveformFrames(samples: [Float], sampleRate: Int) throws -> [WaveformFrame]
         (0..<count).map { 0.5 - 0.5 * cos(2 * .pi * (Double($0) + 0.5) / Double(count)) }
     }
     let fullWindow = window(frameSize)
+    let preEmphasis = pow(0.94, 16000 / Double(sampleRate))
     return stride(from: 0, to: samples.count, by: frameSize).map { start in
         let count = min(frameSize, samples.count - start)
         let weights = count == frameSize ? fullWindow : window(count)
@@ -83,9 +84,47 @@ func waveformFrames(samples: [Float], sampleRate: Int) throws -> [WaveformFrame]
         }
         peaks.sort { $0.amp > $1.amp }
         let cutoff = (peaks.first?.amp ?? 0) * 0.10
-        let tones = Array(peaks.prefix(3).prefix { $0.amp >= cutoff })
-        return WaveformFrame(seconds: seconds, tones: tones, level: Float(min(1, tones.reduce(0) { $0 + $1.amp })))
+        let tones = Array(peaks.prefix(formants ? 2 : 3).prefix { $0.amp >= cutoff })
+        let level = Float(min(1, tones.reduce(0) { $0 + $1.amp }))
+        guard formants, !tones.isEmpty, count >= 8 else {
+            return WaveformFrame(seconds: seconds, tones: tones, level: level)
+        }
+        var previous = 0.0
+        let emphasized = (0..<count).map { i -> Double in
+            let sample = Double(samples[start + i]) - mean
+            defer { previous = sample }
+            return (sample - preEmphasis * previous) * weights[i]
+        }
+        let resonances = waveformFormantPair(emphasized, order: min(count - 1, max(4, 2 + sampleRate / 1000)),
+                                             fftSize: n, binHz: binHz, highBin: highBin)
+        return WaveformFrame(seconds: seconds, tones: resonances.isEmpty ? tones : resonances, level: level)
     }
+}
+
+/// Picks F1 below 1.3 kHz where possible, then a distinct upper resonance as high as 4 kHz.
+/// Evaluating the LPC polynomial by FFT gives a smooth envelope rather than individual harmonics.
+private func waveformFormantPair(_ x: [Double], order: Int, fftSize: Int, binHz: Double,
+                                 highBin: Int) -> [(hz: Double, amp: Double)] {
+    let (coefficients, residual) = lpc(x, order: order)
+    guard residual > 0 else { return [] }
+    var real = coefficients + Array(repeating: 0, count: fftSize - coefficients.count)
+    var imag = [Double](repeating: 0, count: fftSize)
+    waveformFFT(real: &real, imag: &imag)
+    let envelope = (0...highBin + 1).map { 1 / max(1e-6, hypot(real[$0], imag[$0])) }
+    var peaks: [(hz: Double, amp: Double)] = []
+    for bin in 1...highBin {
+        let left = envelope[bin - 1], center = envelope[bin], right = envelope[bin + 1]
+        guard center > left, center >= right else { continue }
+        let delta = 0.5 * (left - right) / (left - 2 * center + right)
+        let hz = (Double(bin) + delta) * binHz
+        guard (180...4000).contains(hz) else { continue }
+        peaks.append((hz, center))
+    }
+    guard let strongest = peaks.max(by: { $0.amp < $1.amp }) else { return [] }
+    let distinct = peaks.filter { $0.amp >= strongest.amp * 0.12 }
+    let low = distinct.filter { $0.hz <= 1300 }.max(by: { $0.amp < $1.amp }) ?? distinct[0]
+    guard let high = distinct.filter({ $0.hz >= low.hz + 200 }).max(by: { $0.amp < $1.amp }) else { return [low] }
+    return [low, high]
 }
 
 /// In-place radix-2 FFT. The caller zero-pads the real input to a power of two.
@@ -154,7 +193,7 @@ private func readWaveform(_ url: URL) throws -> (samples: [Float], sampleRate: I
     }
 }
 
-private let waveformUsage = "nospeaker --waveform FILE.wav [--dry-run | --external]"
+private let waveformUsage = "nospeaker --waveform FILE.wav [--formants] [--dry-run | --external]"
 
 private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], Bool) -> Void)? = nil) -> Bool {
     guard args.first == "--waveform" else { return false }
@@ -164,10 +203,12 @@ private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], B
     }
     let options = Set(args.dropFirst(2))
     guard args.count >= 2, !args[1].hasPrefix("-"), options.count == args.count - 2,
-          options.isSubset(of: ["--dry-run", "--external"]), options.count <= 1 else {
+          options.isSubset(of: ["--formants", "--dry-run", "--external"]),
+          !(options.contains("--dry-run") && options.contains("--external")) else {
         error("usage: \(waveformUsage)", code: 64)
     }
     let dryRun = options.contains("--dry-run")
+    let formants = options.contains("--formants")
     if !dryRun && playback == nil {
         error("Trackpad playback requires macOS and a Force Touch trackpad. Use --dry-run to analyze without playback.")
     }
@@ -175,7 +216,7 @@ private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], B
     let duration: Double
     do {
         let (samples, rate) = try readWaveform(URL(fileURLWithPath: args[1]))
-        frames = try waveformFrames(samples: samples, sampleRate: rate)
+        frames = try waveformFrames(samples: samples, sampleRate: rate, formants: formants)
         duration = Double(samples.count) / Double(rate)
     } catch let failure {
         error("\(args[1]): \(failure.localizedDescription)")
@@ -184,6 +225,13 @@ private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], B
         let active = frames.filter { !$0.tones.isEmpty }
         print(String(format: "Duration: %.3f s", duration))
         print("Frames: \(frames.count) (\(active.count) active, \(frames.count - active.count) silent)")
+        if formants {
+            let pairs = active.filter { $0.tones.count == 2 }.count
+            print("Formant mode: \(pairs) two-tone frames, \(active.count - pairs) one-tone frames")
+            if let highest = active.lazy.flatMap({ $0.tones }).map(\.hz).max() {
+                print(String(format: "Highest modeled tone: %.1f Hz", highest))
+            }
+        }
         if let strongest = active.max(by: { $0.level < $1.level }) {
             let tones = strongest.tones.map { String(format: "%.1f Hz", $0.hz) }.joined(separator: ", ")
             print("Strongest frame: \(tones)" + String(format: " (level %.2f)", strongest.level))
@@ -193,6 +241,27 @@ private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], B
         playback?(frames, options.contains("--external"))
     }
     return true
+}
+
+// Shared with the original speech analysis.
+private func lpc(_ x: [Double], order p: Int) -> ([Double], Double) {
+    var r = [Double](repeating: 0, count: p + 1)
+    for k in 0...p { var s = 0.0; for i in k..<x.count { s += x[i] * x[i - k] }; r[k] = s }
+    var a = [Double](repeating: 0, count: p + 1); a[0] = 1
+    guard r[0] > 1e-12 else { return (a, 0) }
+    r[0] *= 1.0001
+    var e = r[0]
+    for i in 1...p {
+        var acc = r[i]
+        for j in 1..<i { acc += a[j] * r[i - j] }
+        let k = -acc / e
+        var na = a
+        for j in 1..<i { na[j] = a[j] + k * a[i - j] }
+        na[i] = k
+        a = na
+        e *= 1 - k * k
+    }
+    return (a, e)
 }
 
 #if os(macOS)
@@ -505,26 +574,6 @@ func render(_ text: String) -> [Frame] {
     while let first = f.first, first.level == 0 { f.removeFirst() }
     while let last = f.last, last.level == 0 { f.removeLast() }
     return f
-}
-
-func lpc(_ x: [Double], order p: Int) -> ([Double], Double) {
-    var r = [Double](repeating: 0, count: p + 1)
-    for k in 0...p { var s = 0.0; for i in k..<x.count { s += x[i] * x[i - k] }; r[k] = s }
-    var a = [Double](repeating: 0, count: p + 1); a[0] = 1
-    guard r[0] > 1e-12 else { return (a, 0) }
-    r[0] *= 1.0001
-    var e = r[0]
-    for i in 1...p {
-        var acc = r[i]
-        for j in 1..<i { acc += a[j] * r[i - j] }
-        let k = -acc / e
-        var na = a
-        for j in 1..<i { na[j] = a[j] + k * a[i - j] }
-        na[i] = k
-        a = na
-        e *= 1 - k * k
-    }
-    return (a, e)
 }
 
 struct C {
@@ -1742,7 +1791,7 @@ if flag("--help") || flag("-h") {
       nospeaker "any words"             just say something
       nospeaker --sweep                 a rising tone, 100 Hz to 4 kHz
       \(waveformUsage)
-                                        play a 16-bit PCM WAV, or analyze it without a trackpad
+                                        play a 16-bit PCM WAV, with optional two-tone vocal analysis
       --voice Daniel                    any voice from `say -v '?'`
       --dark                            white on black instead of black on white
       --plain                           no visuals
