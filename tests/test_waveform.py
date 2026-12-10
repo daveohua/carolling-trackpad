@@ -1,0 +1,74 @@
+"""Run with: python3 tests/test_waveform.py /path/to/nospeaker"""
+import math
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import wave
+
+
+BINARY = Path(sys.argv.pop(1)).resolve()
+
+
+class WaveformCommandTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.wav = Path(temp.name) / 'test waveform.wav'
+
+    def write_wav(self, rate, count, sample):
+        with wave.open(str(self.wav), 'wb') as wav:
+            wav.setparams((2, 2, rate, 0, 'NONE', 'not compressed'))
+            wav.writeframes(b''.join(struct.pack('<hh', *sample(i / rate)) for i in range(count)))
+
+    def analyze(self):
+        return subprocess.run([BINARY, '--waveform', self.wav, '--dry-run'],
+                              capture_output=True, text=True)
+
+    def test_two_tones_then_silence(self):
+        def sample(t):
+            if t >= 1:
+                return 0, 0
+            # One tone per stereo channel; the mono mix should contain both.
+            return (round(30000 * math.sin(math.tau * 440 * t)),
+                    round(15000 * math.sin(math.tau * 1200 * t)))
+
+        self.write_wav(48000, 72000, sample)
+        result = self.analyze()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Duration: 1.500 s', result.stdout)
+        self.assertIn('75 (50 active, 25 silent)', result.stdout)
+        peaks = result.stdout.split('Strongest frame: ')[1].split(' (')[0]
+        frequencies = [float(peak.removesuffix(' Hz')) for peak in peaks.split(', ')]
+        self.assertEqual(len(frequencies), 2)
+        self.assertAlmostEqual(frequencies[0], 440, delta=2)
+        self.assertAlmostEqual(frequencies[1], 1200, delta=2)
+
+    def test_out_of_band_and_partial_frame(self):
+        def sample(t):
+            value = round(20000 * math.sin(math.tau * 6000 * t))
+            return value, value
+
+        self.write_wav(24000, 2520, sample)
+        result = self.analyze()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Duration: 0.105 s', result.stdout)
+        self.assertIn('6 (0 active, 6 silent)', result.stdout)
+
+    def test_truncated_file(self):
+        self.write_wav(16000, 100, lambda _: (0, 0))
+        self.wav.write_bytes(self.wav.read_bytes()[:-1])
+        result = self.analyze()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Invalid or truncated', result.stderr)
+
+    def test_missing_file_argument(self):
+        result = subprocess.run([BINARY, '--waveform'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 64)
+        self.assertIn('usage:', result.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()

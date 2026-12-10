@@ -1,0 +1,71 @@
+#!/bin/sh
+# Build and install this source version (the upstream play.sh installs a release).
+set -eu
+
+fail() {
+    printf 'nospeaker: %s\n' "$1" >&2
+    exit 1
+}
+
+repo=
+ref=waveform-input
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --repo|--ref)
+            [ "$#" -ge 2 ] || fail "$1 needs a value."
+            case "$1" in --repo) repo=$2 ;; --ref) ref=$2 ;; esac
+            shift 2 ;;
+        --) shift; break ;;
+        -h|--help)
+            echo 'Usage: setup.sh [--repo GIT_URL [--ref BRANCH_OR_TAG]] [-- NOSPEAKER_ARGS...]'
+            exit 0 ;;
+        *) fail "Unknown setup option $1. Pass nospeaker options after --." ;;
+    esac
+done
+
+platform=$(uname -s)
+case "$platform" in
+    Darwin) ;;
+    Linux) command -v swiftc >/dev/null 2>&1 || fail 'Install Swift 5.7 or newer from https://www.swift.org/install/ and put swiftc on PATH.' ;;
+    *) fail 'Setup supports macOS (playback) or Linux (dry-run only).' ;;
+esac
+
+tmp=$(mktemp -d)
+staged=
+trap 'rm -rf "$tmp"; if [ -n "$staged" ]; then rm -f "$staged"; fi' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+src="$tmp/src"
+if [ -n "$repo" ]; then
+    git clone --depth 1 --branch "$ref" -- "$repo" "$src"
+else
+    local_src=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+    [ -f "$local_src/nospeaker.swift" ] && [ -f "$local_src/build.sh" ] || \
+        fail 'Run setup.sh from this checkout, or pass --repo GIT_URL when piping it to sh.'
+    mkdir -p "$src"
+    cp "$local_src/nospeaker.swift" "$local_src/build.sh" "$src/"
+fi
+
+if [ "$platform" = Darwin ]; then
+    sh "$src/build.sh"
+else
+    echo 'Building nospeaker for Linux (waveform analysis only)…'
+    swiftc -O "$src/nospeaker.swift" -o "$src/nospeaker"
+fi
+
+dest="${PREFIX:-$HOME/.local}/bin"
+mkdir -p "$dest"
+staged=$(mktemp "$dest/.nospeaker.XXXXXX")
+install -m 755 "$src/nospeaker" "$staged"
+mv -f "$staged" "$dest/nospeaker"
+staged=
+printf 'Installed %s\n' "$dest/nospeaker"
+
+if [ "$#" -gt 0 ]; then
+    # As in play.sh, restore the keyboard if the installer itself was piped into sh.
+    if ( : </dev/tty ) 2>/dev/null; then
+        "$dest/nospeaker" "$@" </dev/tty
+    else
+        "$dest/nospeaker" "$@"
+    fi
+fi

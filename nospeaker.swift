@@ -7,6 +7,7 @@
 //   nospeaker                      the show: about a minute and a half, in the terminal
 //   nospeaker "any words"          say something
 //   nospeaker --sweep              a rising tone from 100 Hz to 4 kHz
+//   nospeaker --waveform file.wav  approximate an audio waveform on the trackpad
 //   options                        --voice <name> (any voice from `say -v '?'`), --dark, --plain, --external
 //
 // How it talks: macOS's own voice (`say`) speaks the line into memory. Every 10 ms, linear prediction finds
@@ -17,12 +18,184 @@
 // Private API: MultitouchSupport is undocumented and may change with any macOS update. The motor is never
 // driven past its normal maximum.
 
+import Foundation
+#if os(macOS)
 import AVFoundation
 import CoreAudio
 import Darwin
 import IOKit
-import Foundation
+#endif
 
+// MARK: - Waveform input (no speech synthesis or hardware required for analysis)
+
+struct WaveformFrame {
+    let seconds: Double
+    let tones: [(hz: Double, amp: Double)]
+    let level: Float
+}
+
+struct WaveformError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+private let waveformRates = 1_000...192_000
+
+/// Converts normalized mono samples into 20 ms haptic frames. Each frame keeps the strongest
+/// spectral peaks in the motor's range, not phase or the original audio samples.
+func waveformFrames(samples: [Float], sampleRate: Int) throws -> [WaveformFrame] {
+    guard waveformRates.contains(sampleRate) else { throw WaveformError("Sample rate must be 1–192 kHz.") }
+    guard !samples.isEmpty, samples.allSatisfy({ $0.isFinite && abs($0) <= 1 }) else {
+        throw WaveformError("Expected nonempty, finite waveform samples in −1…1.")
+    }
+    let frameSize = Int((0.020 * Double(sampleRate)).rounded())
+    var n = 1
+    while n < 4 * frameSize { n *= 2 }
+    let binHz = Double(sampleRate) / Double(n)
+    let lowBin = max(1, Int(100 / binHz))
+    let highBin = min(n / 2 - 1, Int((4000 / binHz).rounded(.up)))
+    func window(_ count: Int) -> [Double] {
+        (0..<count).map { 0.5 - 0.5 * cos(2 * .pi * (Double($0) + 0.5) / Double(count)) }
+    }
+    let fullWindow = window(frameSize)
+    return stride(from: 0, to: samples.count, by: frameSize).map { start in
+        let count = min(frameSize, samples.count - start)
+        let weights = count == frameSize ? fullWindow : window(count)
+        let seconds = Double(count) / Double(sampleRate)
+        let mean = samples[start..<(start + count)].reduce(0.0) { $0 + Double($1) } / Double(count)
+        var real = [Double](repeating: 0, count: n)
+        for i in 0..<count { real[i] = (Double(samples[start + i]) - mean) * weights[i] }
+        var imag = [Double](repeating: 0, count: n)
+        waveformFFT(real: &real, imag: &imag)
+        let magnitudes = (0...(n / 2)).map { hypot(real[$0], imag[$0]) }
+        let scale = 2 / weights.reduce(0, +)
+        var peaks: [(hz: Double, amp: Double)] = []
+        for bin in lowBin...highBin {
+            let left = magnitudes[bin - 1], mid = magnitudes[bin], right = magnitudes[bin + 1]
+            guard mid > left, mid >= right, mid * scale >= 0.003 else { continue }
+            // Parabolic peak interpolation avoids snapping frequencies to FFT bins.
+            let delta = 0.5 * (left - right) / (left - 2 * mid + right)
+            let hz = (Double(bin) + delta) * binHz
+            guard (100...4000).contains(hz.rounded()) else { continue }
+            let amp = (mid - 0.25 * (left - right) * delta) * scale
+            peaks.append((min(4000, max(100, hz)), amp))
+        }
+        peaks.sort { $0.amp > $1.amp }
+        let cutoff = (peaks.first?.amp ?? 0) * 0.10
+        let tones = Array(peaks.prefix(3).prefix { $0.amp >= cutoff })
+        return WaveformFrame(seconds: seconds, tones: tones, level: Float(min(1, tones.reduce(0) { $0 + $1.amp })))
+    }
+}
+
+/// In-place radix-2 FFT. The caller zero-pads the real input to a power of two.
+private func waveformFFT(real: inout [Double], imag: inout [Double]) {
+    let n = real.count
+    var j = 0
+    for i in 1..<n {
+        var bit = n / 2
+        while j & bit != 0 { j ^= bit; bit /= 2 }
+        j ^= bit
+        if i < j { real.swapAt(i, j) }
+    }
+    var size = 2
+    while size <= n {
+        let half = size / 2
+        for k in 0..<half {
+            let angle = -2 * .pi * Double(k) / Double(size)
+            let c = cos(angle), s = sin(angle)
+            for i in stride(from: k, to: n, by: size) {
+                let j = i + half
+                let r = c * real[j] - s * imag[j], m = s * real[j] + c * imag[j]
+                real[j] = real[i] - r; imag[j] = imag[i] - m
+                real[i] += r; imag[i] += m
+            }
+        }
+        size *= 2
+    }
+}
+
+/// Loads a standard 16-bit PCM RIFF/WAVE file, averaging channels to mono.
+private func readWaveform(_ url: URL) throws -> (samples: [Float], sampleRate: Int) {
+    let data = try Data(contentsOf: url, options: .mappedIfSafe)
+    return try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+        func u16(_ i: Int) -> UInt16 { UInt16(bytes[i]) | UInt16(bytes[i + 1]) << 8 }
+        func u32(_ i: Int) -> Int { Int(u16(i)) | Int(u16(i + 2)) << 16 }
+        func tag(_ i: Int, _ name: String) -> Bool { bytes[i..<(i + 4)].elementsEqual(name.utf8) }
+        let malformed = WaveformError("Invalid or truncated RIFF/WAVE file.")
+        guard bytes.count >= 12, tag(0, "RIFF"), tag(8, "WAVE") else { throw malformed }
+        let end = 8 + u32(4)
+        guard end >= 12, end <= bytes.count else { throw malformed }
+        var format: Int?, audio: Range<Int>?
+        var i = 12
+        while i + 8 <= end {
+            let size = u32(i + 4), start = i + 8, next = start + size + size % 2
+            guard next <= end else { throw malformed }
+            if tag(i, "fmt "), format == nil, size >= 16 { format = start }
+            if tag(i, "data"), audio == nil { audio = start..<(start + size) }
+            i = next
+        }
+        guard i == end, let format, let audio else { throw malformed }
+        guard u16(format) == 1, u16(format + 14) == 16 else {
+            throw WaveformError("Expected a 16-bit PCM WAV file (e.g. ffmpeg -i input -c:a pcm_s16le output.wav).")
+        }
+        let rate = u32(format + 4), channels = Int(u16(format + 2)), blockSize = Int(u16(format + 12))
+        guard waveformRates.contains(rate) else { throw WaveformError("Sample rate must be 1–192 kHz.") }
+        guard channels > 0, blockSize == channels * 2, audio.count % blockSize == 0 else { throw malformed }
+        guard !audio.isEmpty else { throw WaveformError("WAV file contains no samples.") }
+        var samples: [Float] = []
+        samples.reserveCapacity(audio.count / blockSize)
+        for i in stride(from: audio.lowerBound, to: audio.upperBound, by: blockSize) {
+            var sum = 0
+            for channel in 0..<channels { sum += Int(Int16(bitPattern: u16(i + channel * 2))) }
+            samples.append(Float(sum) / (32768 * Float(channels)))
+        }
+        return (samples, rate)
+    }
+}
+
+private let waveformUsage = "nospeaker --waveform FILE.wav [--dry-run | --external]"
+
+private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], Bool) -> Void)? = nil) -> Bool {
+    guard args.first == "--waveform" else { return false }
+    func error(_ message: String, code: Int32 = 1) -> Never {
+        FileHandle.standardError.write(Data("nospeaker: \(message)\n".utf8))
+        exit(code)
+    }
+    let options = Set(args.dropFirst(2))
+    guard args.count >= 2, !args[1].hasPrefix("-"), options.count == args.count - 2,
+          options.isSubset(of: ["--dry-run", "--external"]), options.count <= 1 else {
+        error("usage: \(waveformUsage)", code: 64)
+    }
+    let dryRun = options.contains("--dry-run")
+    if !dryRun && playback == nil {
+        error("Trackpad playback requires macOS and a Force Touch trackpad. Use --dry-run to analyze without playback.")
+    }
+    let frames: [WaveformFrame]
+    let duration: Double
+    do {
+        let (samples, rate) = try readWaveform(URL(fileURLWithPath: args[1]))
+        frames = try waveformFrames(samples: samples, sampleRate: rate)
+        duration = Double(samples.count) / Double(rate)
+    } catch let failure {
+        error("\(args[1]): \(failure.localizedDescription)")
+    }
+    if dryRun {
+        let active = frames.filter { !$0.tones.isEmpty }
+        print(String(format: "Duration: %.3f s", duration))
+        print("Frames: \(frames.count) (\(active.count) active, \(frames.count - active.count) silent)")
+        if let strongest = active.max(by: { $0.level < $1.level }) {
+            let tones = strongest.tones.map { String(format: "%.1f Hz", $0.hz) }.joined(separator: ", ")
+            print("Strongest frame: \(tones)" + String(format: " (level %.2f)", strongest.level))
+        }
+    } else {
+        print("Playing \(args[1]) through the trackpad…")
+        playback?(frames, options.contains("--external"))
+    }
+    return true
+}
+
+#if os(macOS)
 // MARK: - Run state, keys, clock
 
 var stopRequested = false
@@ -1532,7 +1705,26 @@ func signOff(seconds: Int, actuations: Int) {
 
 // MARK: - Main
 
+private func playWaveform(_ frames: [WaveformFrame], external: Bool) {
+    preferExternal = external
+    signal(SIGINT) { _ in stopRequested = true }
+    signal(SIGTERM) { _ in stopRequested = true }
+    motor = openMotor()
+    motorPointer = Unmanaged.passUnretained(motor! as AnyObject).toOpaque()
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+    let start = mach_absolute_time()
+    var elapsed = 0.0
+    for frame in frames {
+        if interrupted() { break }
+        play(frame.tones, ms: frame.seconds * 1000, level: frame.level)
+        elapsed += frame.seconds
+        waitUntil(start + UInt64(elapsed * ticksPerSecond))
+    }
+    if let motor { _ = actuatorClose?(motor) }
+}
+
 var args = Array(CommandLine.arguments.dropFirst())
+if runWaveformCommand(args, playback: playWaveform) { exit(0) }
 /// The value after `flag` (and removes both), or nil if the flag isn't there. A flag with no value is a mistake.
 func option(_ flag: String, example: String) -> String? {
     guard let i = args.firstIndex(of: flag) else { return nil }
@@ -1549,6 +1741,8 @@ if flag("--help") || flag("-h") {
       nospeaker                         the show (space skips a part, q goes to the end)
       nospeaker "any words"             just say something
       nospeaker --sweep                 a rising tone, 100 Hz to 4 kHz
+      \(waveformUsage)
+                                        play a 16-bit PCM WAV, or analyze it without a trackpad
       --voice Daniel                    any voice from `say -v '?'`
       --dark                            white on black instead of black on white
       --plain                           no visuals
@@ -1607,3 +1801,10 @@ if wantsSweep || !args.isEmpty {
 }
 usleep(120_000)
 if let motor { _ = actuatorClose?(motor) }
+#else
+let args = Array(CommandLine.arguments.dropFirst())
+if !runWaveformCommand(args) {
+    print("Usage: \(waveformUsage)\nOn this platform only --dry-run is available.")
+    exit(args == ["--help"] || args == ["-h"] ? 0 : 64)
+}
+#endif

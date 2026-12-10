@@ -64,10 +64,45 @@ cd nospeaker
 ./nospeaker "hello there"            say anything
 ./nospeaker --voice Daniel "hello"   in another macOS voice
 ./nospeaker --sweep                  a rising tone, 100 Hz to 4 kHz
+./nospeaker --waveform audio.wav     play audio as trackpad vibrations instead of using say
 
 --dark                               white on black
 --plain                              no visuals, plain text
 --external                           play through an external Magic Trackpad
+```
+
+### Waveform input
+
+From this checkout, `./setup.sh` builds and installs `nospeaker` in `~/.local/bin` (or `$PREFIX/bin` if
+`PREFIX` is set). It replaces any existing binary at that location. On macOS, setup uses `build.sh` and
+requires the Xcode Command Line Tools. On Linux, put Swift 5.7 or later on `PATH`; the installed command
+can analyze a waveform, but cannot drive a trackpad. Pass arguments after `--` to install and run in one step:
+
+```sh
+./setup.sh -- --waveform audio.wav --dry-run
+```
+
+Once the branch is published, you can also install it without a local checkout. Replace `OWNER` with the
+fork owner:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OWNER/nospeaker/waveform-input/setup.sh |
+  sh -s -- --repo https://github.com/OWNER/nospeaker.git --ref waveform-input
+```
+
+`--waveform` accepts standard 16-bit PCM WAV files at 1–192 kHz, including stereo (channels are averaged).
+There is no call to `say`. The motor plays up to three dominant frequencies between 100 Hz and 4 kHz per
+20 ms slice. That's an approximation, not PCM playback: phase and out-of-band frequencies aren't reproduced.
+Use `--external` after the file name for a Magic Trackpad, or `--dry-run` to inspect the frames without opening
+any trackpad. To convert another audio format, use `ffmpeg -i input.mp3 -c:a pcm_s16le audio.wav`.
+
+Try this test waveform: 440 Hz and 1,200 Hz together for one second, followed by half a second of silence.
+
+```sh
+ffmpeg -f lavfi -i "aevalsrc='if(lt(t,1),0.50*sin(2*PI*440*t)+0.25*sin(2*PI*1200*t),0)':s=48000:d=1.5" \
+  -c:a pcm_s16le demo.wav
+~/.local/bin/nospeaker --waveform demo.wav --dry-run
+# On a Force Touch Mac, remove --dry-run to play it through the motor.
 ```
 
 ## 04 / needs
