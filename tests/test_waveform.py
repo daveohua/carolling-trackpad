@@ -72,6 +72,16 @@ class WaveformCommandTest(unittest.TestCase):
         self.assertAlmostEqual(low, 610, delta=150)
         self.assertAlmostEqual(high, 3700, delta=250)
 
+        folded = self.analyze('--sweet-spot')
+        self.assertEqual(folded.returncode, 0, folded.stderr)
+        self.assertIn('Sweet-spot mode:', folded.stdout)
+        band = re.search(r'Modeled tone range: ([\d.]+)–([\d.]+) Hz', folded.stdout)
+        self.assertGreaterEqual(float(band[1]), 880)
+        self.assertLessEqual(float(band[2]), 2093.1)
+        folded_pair = re.search(r'Strongest frame: ([\d.]+) Hz, ([\d.]+) Hz', folded.stdout)
+        self.assertAlmostEqual(float(folded_pair[1]), 2 * low, delta=0.2)
+        self.assertAlmostEqual(float(folded_pair[2]), high / 2, delta=0.2)
+
     def test_out_of_band_and_partial_frame(self):
         def sample(t):
             value = round(20000 * math.sin(math.tau * 6000 * t))

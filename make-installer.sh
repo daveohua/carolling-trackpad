@@ -1,13 +1,12 @@
 #!/bin/sh
 # Package setup, source, and a demo WAV into a single shell script for SSH delivery.
-# Usage: ./make-installer.sh demo.wav [--formants] > build/install-demo.sh
+# Usage: ./make-installer.sh demo.wav [--formants | --sweet-spot] > build/install-demo.sh
 set -eu
 
-if [ "$#" -ne 1 ] && { [ "$#" -ne 2 ] || [ "$2" != --formants ]; }; then
-    printf 'Usage: %s demo.wav [--formants]\n' "$0" >&2
-    exit 64
-fi
+usage() { printf 'Usage: %s demo.wav [--formants | --sweet-spot]\n' "$0" >&2; exit 64; }
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
 mode=${2-}
+case "$mode" in ''|--formants|--sweet-spot) ;; *) usage ;; esac
 src=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

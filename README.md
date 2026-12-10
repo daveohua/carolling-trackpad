@@ -95,8 +95,11 @@ There is no call to `say`. By default the motor plays up to three dominant frequ
 same linear-prediction method as the speech path. The upper resonance can reach 4 kHz when present in the
 signal. Unlike the original speech path, waveform formant mode does not retrigger the tones at the detected
 voice pitch. These modes approximate audio rather than replay PCM: phase and out-of-band frequencies aren't
-reproduced. Use `--external` after the file name for a Magic Trackpad, or `--dry-run` to inspect the frames without opening
-any trackpad. To convert another audio format, use `ffmpeg -i input.mp3 -c:a pcm_s16le audio.wav`.
+reproduced. If the upper tones are weak, try `--sweet-spot` instead of `--formants` to move both tones by
+whole octaves into the original singing hook’s A5–C7 register (about 880–2,093 Hz). This keeps pitch
+classes and the same motor strength, but can change the octave of individual tones. Nearly coincident
+tones are combined into one. Use `--external` for a Magic Trackpad, or `--dry-run` to inspect the frames
+without opening any trackpad. To convert another audio format, use `ffmpeg -i input.mp3 -c:a pcm_s16le audio.wav`.
 
 Try this test waveform: 440 Hz and 1,200 Hz together for one second, followed by half a second of silence.
 

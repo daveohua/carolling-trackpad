@@ -42,6 +42,30 @@ struct WaveformError: LocalizedError {
 
 private let waveformRates = 1_000...192_000
 
+private func hz(_ note: String) -> Double {
+    let names: [String: Int] = ["C": -9, "C#": -8, "D": -7, "D#": -6, "E": -5, "F": -4, "F#": -3, "G": -2, "G#": -1, "A": 0, "A#": 1, "B": 2]
+    guard let last = note.last, let octave = Int(String(last)), let semi = names[String(note.dropLast())] else { return 440 }
+    return 440 * pow(2, Double(semi + (octave - 4) * 12) / 12)
+}
+
+private let singingRegister = hz("A5")...hz("C7")
+
+/// Move carriers into the register of the original singing hook by whole octaves, keeping the
+/// pitch classes and motor level. The original melody register need not be preserved.
+private func sweetSpot(_ frame: WaveformFrame) -> WaveformFrame {
+    var tones = frame.tones.map { tone in
+        var frequency = tone.hz
+        while frequency > singingRegister.upperBound { frequency /= 2 }
+        while frequency < singingRegister.lowerBound { frequency *= 2 }
+        return (hz: frequency, amp: tone.amp)
+    }
+    if tones.count == 2, abs(log2(tones[0].hz / tones[1].hz)) < 0.025 {
+        // Two octave-equivalent resonances can land on nearly the same pitch. Play one instead of beating.
+        tones = [tones[tones[0].amp >= tones[1].amp ? 0 : 1]]
+    }
+    return WaveformFrame(seconds: frame.seconds, tones: tones, level: frame.level)
+}
+
 /// Converts normalized mono samples into 20 ms haptic frames. The default keeps the strongest spectral
 /// peaks; the vocal mode keeps up to two resonances from an LPC spectral envelope instead.
 func waveformFrames(samples: [Float], sampleRate: Int, formants: Bool = false) throws -> [WaveformFrame] {
@@ -193,7 +217,7 @@ private func readWaveform(_ url: URL) throws -> (samples: [Float], sampleRate: I
     }
 }
 
-private let waveformUsage = "nospeaker --waveform FILE.wav [--formants] [--dry-run | --external]"
+private let waveformUsage = "nospeaker --waveform FILE.wav [--formants | --sweet-spot] [--dry-run | --external]"
 
 private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], Bool) -> Void)? = nil) -> Bool {
     guard args.first == "--waveform" else { return false }
@@ -203,12 +227,13 @@ private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], B
     }
     let options = Set(args.dropFirst(2))
     guard args.count >= 2, !args[1].hasPrefix("-"), options.count == args.count - 2,
-          options.isSubset(of: ["--formants", "--dry-run", "--external"]),
+          options.isSubset(of: ["--formants", "--sweet-spot", "--dry-run", "--external"]),
           !(options.contains("--dry-run") && options.contains("--external")) else {
         error("usage: \(waveformUsage)", code: 64)
     }
     let dryRun = options.contains("--dry-run")
-    let formants = options.contains("--formants")
+    let normalizeRegister = options.contains("--sweet-spot")
+    let formants = normalizeRegister || options.contains("--formants")
     if !dryRun && playback == nil {
         error("Trackpad playback requires macOS and a Force Touch trackpad. Use --dry-run to analyze without playback.")
     }
@@ -216,7 +241,8 @@ private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], B
     let duration: Double
     do {
         let (samples, rate) = try readWaveform(URL(fileURLWithPath: args[1]))
-        frames = try waveformFrames(samples: samples, sampleRate: rate, formants: formants)
+        let analyzed = try waveformFrames(samples: samples, sampleRate: rate, formants: formants)
+        frames = normalizeRegister ? analyzed.map(sweetSpot) : analyzed
         duration = Double(samples.count) / Double(rate)
     } catch let failure {
         error("\(args[1]): \(failure.localizedDescription)")
@@ -227,9 +253,11 @@ private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], B
         print("Frames: \(frames.count) (\(active.count) active, \(frames.count - active.count) silent)")
         if formants {
             let pairs = active.filter { $0.tones.count == 2 }.count
-            print("Formant mode: \(pairs) two-tone frames, \(active.count - pairs) one-tone frames")
-            if let highest = active.lazy.flatMap({ $0.tones }).map(\.hz).max() {
-                print(String(format: "Highest modeled tone: %.1f Hz", highest))
+            let label = normalizeRegister ? "Sweet-spot mode" : "Formant mode"
+            print("\(label): \(pairs) two-tone frames, \(active.count - pairs) one-tone frames")
+            let frequencies = active.lazy.flatMap { $0.tones }.map(\.hz)
+            if let lowest = frequencies.min(), let highest = frequencies.max() {
+                print(String(format: "Modeled tone range: %.1f–%.1f Hz", lowest, highest))
             }
         }
         if let strongest = active.max(by: { $0.level < $1.level }) {
@@ -720,14 +748,6 @@ func enter(_ scene: Scene, _ part: Int, _ name: String) {
     live { $0.scene = scene; $0.part = part; $0.partName = name }
 }
 func caption(_ text: String, seconds: Double) { live { $0.caption = text; $0.captionStart = now(); $0.captionDur = seconds } }
-
-// MARK: - Notes
-
-func hz(_ note: String) -> Double {
-    let names: [String: Int] = ["C": -9, "C#": -8, "D": -7, "D#": -6, "E": -5, "F": -4, "F#": -3, "G": -2, "G#": -1, "A": 0, "A#": 1, "B": 2]
-    guard let octave = Int(String(note.last!)), let semi = names[String(note.dropLast())] else { return 440 }
-    return 440 * pow(2, Double(semi + (octave - 4) * 12) / 12)
-}
 
 // MARK: - The show's parts (sound)
 
@@ -1791,7 +1811,7 @@ if flag("--help") || flag("-h") {
       nospeaker "any words"             just say something
       nospeaker --sweep                 a rising tone, 100 Hz to 4 kHz
       \(waveformUsage)
-                                        play a 16-bit PCM WAV, with optional two-tone vocal analysis
+                                        play a 16-bit PCM WAV; --sweet-spot keeps vocal tones in A5–C7
       --voice Daniel                    any voice from `say -v '?'`
       --dark                            white on black instead of black on white
       --plain                           no visuals
