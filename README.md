@@ -105,6 +105,17 @@ ffmpeg -f lavfi -i "aevalsrc='if(lt(t,1),0.50*sin(2*PI*440*t)+0.25*sin(2*PI*1200
 # On a Force Touch Mac, remove --dry-run to play it through the motor.
 ```
 
+To install and play the demo from an SSH host without publishing a GitHub fork, run
+`./make-installer.sh demo.wav > build/install-demo.sh` on that host (create `build/` first), then run this
+on the laptop:
+
+```sh
+ssh -T VM.exe.xyz 'cat ~/nospeaker/build/install-demo.sh' | sh
+```
+
+The laptop builds and plays the bundled demo on macOS, or analyzes it on Linux. To use your own local WAV,
+pass arguments to the installer: `| sh -s -- --waveform "$PWD/audio.wav"`.
+
 ## 04 / needs
 
 A Force Touch trackpad (built into MacBooks from 2015 on, or a Magic Trackpad 2 or newer), and macOS 12 or
