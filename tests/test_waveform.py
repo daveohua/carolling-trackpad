@@ -100,6 +100,22 @@ class WaveformCommandTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Invalid or truncated', result.stderr)
 
+    def test_direct_note_pitches_and_timing(self):
+        notes = self.wav.with_suffix('.notes')
+        notes.write_text('# start-ms duration-ms MIDI-note\n50 150 81\n200 150 95\n')
+        result = subprocess.run([BINARY, '--notes', notes, '--dry-run'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Duration: 0.350 s', result.stdout)
+        self.assertIn('Notes: 2, one tone per note', result.stdout)
+        self.assertIn('880.0–1975.5 Hz', result.stdout)
+
+    def test_direct_notes_reject_overlapping_rows(self):
+        notes = self.wav.with_suffix('.notes')
+        notes.write_text('0 150 81\n100 150 95\n')
+        result = subprocess.run([BINARY, '--notes', notes, '--dry-run'], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Line 2: expected nonoverlapping', result.stderr)
+
     def test_missing_file_argument(self):
         result = subprocess.run([BINARY, '--waveform'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 64)

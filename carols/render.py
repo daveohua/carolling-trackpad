@@ -109,23 +109,38 @@ def arrangement(midi, score):
     return result
 
 
+def note_events(line):
+    for syllable in line:
+        for i, (start, pitch, velocity) in enumerate(syllable.notes):
+            end = syllable.notes[i + 1][0] if i + 1 < len(syllable.notes) else syllable.end
+            yield round(1000 * start), round(1000 * end), pitch, velocity, syllable.label if i == 0 else None
+
+
+def write_notes(path, line):
+    rows = ['# start-ms duration-ms MIDI-note']
+    rows.extend(f'{start} {end - start} {pitch}' for start, end, pitch, _, _ in note_events(line))
+    path.write_text('\n'.join(rows) + '\n', encoding='ascii')
+
+
 def write_midi(path, line):
     midi = mido.MidiFile(type=0, ticks_per_beat=1000)
     track = midi.add_track('Solo voice')
     track.append(mido.MetaMessage('set_tempo', tempo=1_000_000))  # one tick per millisecond
     track.append(mido.Message('program_change', program=53))  # GM Voice Oohs
     cursor = 0
-    for syllable in line:
-        for i, (start, pitch, velocity) in enumerate(syllable.notes):
-            start = round(1000 * start)
-            end = round(1000 * (syllable.notes[i + 1][0] if i + 1 < len(syllable.notes) else syllable.end))
-            if i == 0:
-                track.append(mido.MetaMessage('lyrics', text=syllable.label, time=start - cursor))
-                cursor = start
-            track.append(mido.Message('note_on', note=pitch, velocity=velocity, time=start - cursor))
-            track.append(mido.Message('note_off', note=pitch, time=end - start))
-            cursor = end
+    for start, end, pitch, velocity, lyric in note_events(line):
+        if lyric is not None:
+            track.append(mido.MetaMessage('lyrics', text=lyric, time=start - cursor))
+            cursor = start
+        track.append(mido.Message('note_on', note=pitch, velocity=velocity, time=start - cursor))
+        track.append(mido.Message('note_off', note=pitch, time=end - start))
+        cursor = end
     midi.save(path)
+
+
+def la_line(line):
+    return [Syllable('la', 'l aa', [note], syllable.notes[i + 1][0] if i + 1 < len(syllable.notes) else syllable.end)
+            for syllable in line for i, note in enumerate(syllable.notes)]
 
 
 @cache
@@ -215,12 +230,19 @@ def main():
     parser.add_argument('score', type=Path, help='JSON lyric and melody cues; see carols/README.md')
     parser.add_argument('output', type=Path, help='output stem, without an extension')
     parser.add_argument('--flite', default='flite', help='path to Flite executable')
+    parser.add_argument('--transpose', type=int, help='override the score transposition in semitones')
+    parser.add_argument('--la', action='store_true', help='sing one la per MIDI note instead of the lyrics')
     args = parser.parse_args()
     score = json.loads(args.score.read_text())
+    if args.transpose is not None:
+        score['transpose'] = args.transpose
     line = arrangement(mido.MidiFile(args.midi), score)
+    if args.la:
+        line = la_line(line)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     duration = write_wave(args.output.with_suffix('.wav'), line, args.flite)
     write_midi(args.output.with_suffix('.mid'), line)
+    write_notes(args.output.with_suffix('.notes'), line)
     print(f'{args.output}: {sum(len(s.notes) for s in line)} notes, {len(line)} syllables, {duration:.2f} s')
 
 

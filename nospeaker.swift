@@ -42,10 +42,12 @@ struct WaveformError: LocalizedError {
 
 private let waveformRates = 1_000...192_000
 
+private func midiFrequency(_ note: Int) -> Double { 440 * pow(2, Double(note - 69) / 12) }
+
 private func hz(_ note: String) -> Double {
     let names: [String: Int] = ["C": -9, "C#": -8, "D": -7, "D#": -6, "E": -5, "F": -4, "F#": -3, "G": -2, "G#": -1, "A": 0, "A#": 1, "B": 2]
     guard let last = note.last, let octave = Int(String(last)), let semi = names[String(note.dropLast())] else { return 440 }
-    return 440 * pow(2, Double(semi + (octave - 4) * 12) / 12)
+    return midiFrequency(69 + semi + (octave - 4) * 12)
 }
 
 private let singingRegister = hz("A5")...hz("C7")
@@ -217,19 +219,62 @@ private func readWaveform(_ url: URL) throws -> (samples: [Float], sampleRate: I
     }
 }
 
-private let waveformUsage = "nospeaker --waveform FILE.wav [--formants | --sweet-spot] [--dry-run | --external]"
+/// Note file columns: start milliseconds, duration milliseconds, MIDI note number.
+/// Split sustained notes into short, mostly whole-cycle motor writes without changing the score timing.
+private func readDirectNotes(_ url: URL) throws -> (frames: [WaveformFrame], duration: Double, count: Int) {
+    let rows = try String(contentsOf: url, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false)
+    let limitMS = 3_600_000
+    var cursor = 0, count = 0
+    var frames: [WaveformFrame] = []
+    for (line, row) in rows.enumerated() {
+        let fields = row.prefix { $0 != "#" }.split(whereSeparator: \.isWhitespace)
+        if fields.isEmpty { continue }
+        guard fields.count == 3, let start = Int(fields[0]), let length = Int(fields[1]), let pitch = Int(fields[2]),
+              start >= cursor, start < limitMS, length > 0, length <= limitMS - start, (0...127).contains(pitch) else {
+            throw WaveformError("Line \(line + 1): expected nonoverlapping start-ms duration-ms MIDI-note rows (up to one hour).")
+        }
+        let hz = midiFrequency(pitch)
+        guard (100...4000).contains(hz) else { throw WaveformError("Line \(line + 1): MIDI note \(pitch) is outside 100–4000 Hz.") }
+        if start > cursor {
+            for t in stride(from: cursor, to: start, by: 40) {
+                frames.append(WaveformFrame(seconds: Double(min(40, start - t)) / 1000, tones: [], level: 0))
+            }
+        }
+        let segment = (0.04 * hz).rounded() / hz
+        let duration = Double(length) / 1000
+        // A brief release keeps repeated pitches (especially "Jin-gle bells") from running together.
+        let release = min(0.012, 0.10 * duration)
+        let sounding = duration - release
+        let segments = Int(ceil(sounding / segment))
+        for index in 0..<segments {
+            let seconds = min(segment, sounding - Double(index) * segment)
+            if seconds > 1e-9 {
+                frames.append(WaveformFrame(seconds: seconds, tones: [(hz, 1)], level: 1))
+            }
+        }
+        frames.append(WaveformFrame(seconds: release, tones: [], level: 0))
+        cursor = start + length
+        count += 1
+    }
+    guard count > 0 else { throw WaveformError("No notes found.") }
+    return (frames, Double(cursor) / 1000, count)
+}
 
-private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], Bool) -> Void)? = nil) -> Bool {
-    guard args.first == "--waveform" else { return false }
+private let waveformUsage = "nospeaker --waveform FILE.wav [--formants | --sweet-spot] [--dry-run | --external]"
+private let notesUsage = "nospeaker --notes FILE.notes [--dry-run | --external]"
+
+private func runFileCommand(_ args: [String], playback: (([WaveformFrame], Bool) -> Void)? = nil) -> Bool {
+    let directNotes = args.first == "--notes"
+    guard directNotes || args.first == "--waveform" else { return false }
     func error(_ message: String, code: Int32 = 1) -> Never {
         FileHandle.standardError.write(Data("nospeaker: \(message)\n".utf8))
         exit(code)
     }
     let options = Set(args.dropFirst(2))
-    guard args.count >= 2, !args[1].hasPrefix("-"), options.count == args.count - 2,
-          options.isSubset(of: ["--formants", "--sweet-spot", "--dry-run", "--external"]),
+    let allowed: Set<String> = directNotes ? ["--dry-run", "--external"] : ["--formants", "--sweet-spot", "--dry-run", "--external"]
+    guard args.count >= 2, !args[1].hasPrefix("-"), options.count == args.count - 2, options.isSubset(of: allowed),
           !(options.contains("--dry-run") && options.contains("--external")) else {
-        error("usage: \(waveformUsage)", code: 64)
+        error("usage: \(directNotes ? notesUsage : waveformUsage)", code: 64)
     }
     let dryRun = options.contains("--dry-run")
     let normalizeRegister = options.contains("--sweet-spot")
@@ -239,11 +284,17 @@ private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], B
     }
     let frames: [WaveformFrame]
     let duration: Double
+    var noteCount = 0
     do {
-        let (samples, rate) = try readWaveform(URL(fileURLWithPath: args[1]))
-        let analyzed = try waveformFrames(samples: samples, sampleRate: rate, formants: formants)
-        frames = normalizeRegister ? analyzed.map(sweetSpot) : analyzed
-        duration = Double(samples.count) / Double(rate)
+        let url = URL(fileURLWithPath: args[1])
+        if directNotes {
+            (frames, duration, noteCount) = try readDirectNotes(url)
+        } else {
+            let (samples, rate) = try readWaveform(url)
+            let analyzed = try waveformFrames(samples: samples, sampleRate: rate, formants: formants)
+            frames = normalizeRegister ? analyzed.map(sweetSpot) : analyzed
+            duration = Double(samples.count) / Double(rate)
+        }
     } catch let failure {
         error("\(args[1]): \(failure.localizedDescription)")
     }
@@ -251,16 +302,20 @@ private func runWaveformCommand(_ args: [String], playback: (([WaveformFrame], B
         let active = frames.filter { !$0.tones.isEmpty }
         print(String(format: "Duration: %.3f s", duration))
         print("Frames: \(frames.count) (\(active.count) active, \(frames.count - active.count) silent)")
-        if formants {
-            let pairs = active.filter { $0.tones.count == 2 }.count
-            let label = normalizeRegister ? "Sweet-spot mode" : "Formant mode"
-            print("\(label): \(pairs) two-tone frames, \(active.count - pairs) one-tone frames")
+        if directNotes || formants {
+            if directNotes {
+                print("Notes: \(noteCount), one tone per note")
+            } else {
+                let pairs = active.filter { $0.tones.count == 2 }.count
+                let label = normalizeRegister ? "Sweet-spot mode" : "Formant mode"
+                print("\(label): \(pairs) two-tone frames, \(active.count - pairs) one-tone frames")
+            }
             let frequencies = active.lazy.flatMap { $0.tones }.map(\.hz)
             if let lowest = frequencies.min(), let highest = frequencies.max() {
                 print(String(format: "Modeled tone range: %.1f–%.1f Hz", lowest, highest))
             }
         }
-        if let strongest = active.max(by: { $0.level < $1.level }) {
+        if !directNotes, let strongest = active.max(by: { $0.level < $1.level }) {
             let tones = strongest.tones.map { String(format: "%.1f Hz", $0.hz) }.joined(separator: ", ")
             print("Strongest frame: \(tones)" + String(format: " (level %.2f)", strongest.level))
         }
@@ -1774,7 +1829,7 @@ func signOff(seconds: Int, actuations: Int) {
 
 // MARK: - Main
 
-private func playWaveform(_ frames: [WaveformFrame], external: Bool) {
+private func playFrames(_ frames: [WaveformFrame], external: Bool) {
     preferExternal = external
     signal(SIGINT) { _ in stopRequested = true }
     signal(SIGTERM) { _ in stopRequested = true }
@@ -1793,7 +1848,7 @@ private func playWaveform(_ frames: [WaveformFrame], external: Bool) {
 }
 
 var args = Array(CommandLine.arguments.dropFirst())
-if runWaveformCommand(args, playback: playWaveform) { exit(0) }
+if runFileCommand(args, playback: playFrames) { exit(0) }
 /// The value after `flag` (and removes both), or nil if the flag isn't there. A flag with no value is a mistake.
 func option(_ flag: String, example: String) -> String? {
     guard let i = args.firstIndex(of: flag) else { return nil }
@@ -1812,6 +1867,8 @@ if flag("--help") || flag("-h") {
       nospeaker --sweep                 a rising tone, 100 Hz to 4 kHz
       \(waveformUsage)
                                         play a 16-bit PCM WAV; --sweet-spot keeps vocal tones in A5–C7
+      \(notesUsage)
+                                        play a monophonic note score directly, no waveform analysis
       --voice Daniel                    any voice from `say -v '?'`
       --dark                            white on black instead of black on white
       --plain                           no visuals
@@ -1872,8 +1929,8 @@ usleep(120_000)
 if let motor { _ = actuatorClose?(motor) }
 #else
 let args = Array(CommandLine.arguments.dropFirst())
-if !runWaveformCommand(args) {
-    print("Usage: \(waveformUsage)\nOn this platform only --dry-run is available.")
+if !runFileCommand(args) {
+    print("Usage: \(waveformUsage)\n       \(notesUsage)\nOn this platform only --dry-run is available.")
     exit(args == ["--help"] || args == ["-h"] ? 0 : 64)
 }
 #endif

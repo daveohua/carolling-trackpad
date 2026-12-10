@@ -7,7 +7,7 @@ import mido
 import numpy as np
 from scipy.io import wavfile
 
-from render import arrangement, write_midi, write_wave
+from render import arrangement, la_line, write_midi, write_notes, write_wave
 
 
 class RenderTest(unittest.TestCase):
@@ -34,6 +34,17 @@ class RenderTest(unittest.TestCase):
         self.assertEqual([e.note for e in track if e.type == 'note_on'], [57, 59])
         self.assertEqual([e.time for e in track if e.type == 'note_off'], [300, 300])
         self.assertEqual([e.type for e in track if e.type.startswith('note_')], ['note_on', 'note_off'] * 2)
+
+    def test_la_preserves_direct_note_score(self):
+        la = la_line(self.line)
+        self.assertEqual([s.phones for s in la], ['l aa', 'l aa'])
+        with tempfile.TemporaryDirectory() as directory:
+            original = Path(directory) / 'melisma.notes'
+            comparison = Path(directory) / 'comparison.notes'
+            write_notes(original, self.line)
+            write_notes(comparison, la)
+            self.assertEqual(comparison.read_text().splitlines()[1:], ['180 300 57', '480 300 59'])
+            self.assertEqual(original.read_bytes(), comparison.read_bytes())
 
     @unittest.skipUnless(shutil.which('flite'), 'Flite not installed')
     def test_pcm_has_the_selected_pitches(self):

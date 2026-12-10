@@ -65,6 +65,7 @@ cd nospeaker
 ./nospeaker --voice Daniel "hello"   in another macOS voice
 ./nospeaker --sweep                  a rising tone, 100 Hz to 4 kHz
 ./nospeaker --waveform audio.wav     play audio as trackpad vibrations instead of using say
+./nospeaker --notes melody.notes    play a melody directly, one tone at a time
 
 --dark                               white on black
 --plain                              no visuals, plain text
@@ -121,7 +122,13 @@ ssh -T VM.exe.xyz 'cat ~/nospeaker/build/install-demo.sh' | sh
 The laptop builds and plays the bundled demo on macOS, or analyzes it on Linux. To use your own local WAV,
 pass arguments to the installer: `| sh -s -- --waveform "$PWD/audio.wav"`.
 
-To turn a MIDI melody into a sung waveform, see [the carol renderer](carols/README.md).
+### Direct melodies
+
+`--notes` bypasses speech and waveform analysis. Each score row is `start-ms duration-ms MIDI-note`.
+For example, `0 300 81` starts A5 (880 Hz) at time zero for a nominal 300 ms. Rows must be ordered and
+nonoverlapping. A short release separates repeated notes. Use `--dry-run` to inspect pitches or `--external`
+to select a Magic Trackpad. See [the carol renderer](carols/README.md) to generate a score from MIDI or
+compare it with a sung waveform.
 
 ## 04 / needs
 
