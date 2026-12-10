@@ -82,12 +82,11 @@ can analyze a waveform, but cannot drive a trackpad. Pass arguments after `--` t
 ./setup.sh -- --waveform audio.wav --dry-run
 ```
 
-Once the branch is published, you can also install it without a local checkout. Replace `OWNER` with the
-fork owner:
+You can also install it without a local checkout:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/OWNER/nospeaker/waveform-input/setup.sh |
-  sh -s -- --repo https://github.com/OWNER/nospeaker.git --ref waveform-input
+curl -fsSL https://raw.githubusercontent.com/daveohua/carolling-trackpad/main/setup.sh |
+  sh -s -- --repo https://github.com/daveohua/carolling-trackpad.git --ref main
 ```
 
 `--waveform` accepts standard 16-bit PCM WAV files at 1–192 kHz, including stereo (channels are averaged).
