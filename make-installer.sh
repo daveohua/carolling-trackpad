@@ -69,11 +69,18 @@ mkdir -p "$share"
 cp "$tmp/carols/"*.notes "$share/"
 rm -rf "$tmp"
 trap - EXIT
-set -- --jukebox --library "$share" "$@"
+case "${1-}" in
+    --carol)
+        [ "$#" -ge 2 ] || { echo 'Use --carol ID (see --list-carols).' >&2; exit 64; }
+        carol=$2; shift 2
+        set -- --carol "$carol" --library "$share" "$@" ;;
+    --list-carols) exec "$prefix/bin/nospeaker" "$@" ;;
+    *) set -- --jukebox --library "$share" "$@" ;;
+esac
 if [ "$platform" = Linux ]; then
     case " $* " in *' --dry-run '*) ;; *) set -- "$@" --dry-run ;; esac
 fi
-if ( : </dev/tty ) 2>/dev/null; then
+if [ "$1" = --jukebox ] && ( : </dev/tty ) 2>/dev/null; then
     exec "$prefix/bin/nospeaker" "$@" </dev/tty
 fi
 exec "$prefix/bin/nospeaker" "$@"

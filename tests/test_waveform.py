@@ -128,6 +128,22 @@ class WaveformCommandTest(unittest.TestCase):
         self.assertEqual(result.stdout.count('Preview: Have Yourself a Merry Little Christmas · '), 2)
         self.assertIn('Goodnight from your trackpad', result.stdout)
 
+    def test_named_carol_bypasses_jukebox(self):
+        library = self.wav.parent
+        (library / 'jingle-bells.notes').write_text('0 300 81\n300 250 88\n')
+        result = subprocess.run([BINARY, '--carol', 'jingle-bells', '--library', library, '--dry-run'],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Preview: Jingle Bells', result.stdout)
+        self.assertIn('2 notes', result.stdout)
+        self.assertNotIn('DOORSTEP CAROLER', result.stdout)
+        missing = subprocess.run([BINARY, '--carol', 'silent-night', '--library', library, '--dry-run'],
+                                 capture_output=True, text=True)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn('Score not installed', missing.stderr)
+        listing = subprocess.run([BINARY, '--list-carols'], capture_output=True, text=True, check=True)
+        self.assertIn('jingle-bells\tJingle Bells', listing.stdout)
+
     def test_missing_file_argument(self):
         result = subprocess.run([BINARY, '--waveform'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 64)

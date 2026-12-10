@@ -30,13 +30,22 @@ From a laptop with SSH access to the exe.dev VM hosting the jukebox, install and
 ssh -T cycling-prep.exe.xyz 'cat ~/carols.sh' | sh
 ```
 
-Mute your Mac and listen to the trackpad. Press **1–3** to pick *Silent Night*, *Jingle Bells*, or
-*Have Yourself a Merry Little Christmas*. **Enter** plays the selected carol, **Space** stops it, and **Q**
-says goodnight. The jukebox plays one tone per note, without speech synthesis or speakers.
+Mute your Mac and listen to the trackpad. Press **1–3** to play *Silent Night*, *Jingle Bells*, or
+*Have Yourself a Merry Little Christmas*, or use **↑/↓** and **Enter** to choose. **Space** stops playback
+and **Q** says goodnight. The jukebox uses the original show’s full-screen layout in an 80×24 or larger
+terminal. On a smaller terminal or with `--plain`, it uses a line menu instead.
 
-After installation, `~/.local/bin/nospeaker --jukebox` works offline. The installer saves the note scores
-under `~/.local/share/nospeaker/carols/` and removes its temporary build files before opening the menu.
-A Force Touch Mac is needed for playback; use `--jukebox --dry-run` to preview the menu without hardware.
+After installation, replay offline with `~/.local/bin/nospeaker --jukebox`, or **skip the menu**:
+
+```sh
+~/.local/bin/nospeaker --carol jingle-bells
+~/.local/bin/nospeaker --list-carols
+```
+
+The CLI and jukebox play the same score, one tone per note. The CLI reports how many writes the motor
+accepted. Use `--external` for a Magic Trackpad or `--dry-run` to verify the score without hardware.
+The installer saves the scores under `~/.local/share/nospeaker/carols/` and removes its temporary build
+files before opening the menu.
 
 ## 01 / before you start
 
