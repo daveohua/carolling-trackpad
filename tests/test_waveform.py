@@ -116,6 +116,18 @@ class WaveformCommandTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Line 2: expected nonoverlapping', result.stderr)
 
+    def test_jukebox_selects_and_replays_direct_scores(self):
+        for name, pitch in [('silent-night', 81), ('jingle-bells', 86), ('have-yourself', 88)]:
+            (self.wav.parent / f'{name}.notes').write_text(f'0 250 {pitch}\n')
+        result = subprocess.run([BINARY, '--jukebox', '--dry-run', '--library', self.wav.parent],
+                                input='1\n2\n3\n\nq\n', capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('THE DOORSTEP CAROLER', result.stdout)
+        self.assertIn('Preview: Silent Night · ', result.stdout)
+        self.assertIn('Preview: Jingle Bells · ', result.stdout)
+        self.assertEqual(result.stdout.count('Preview: Have Yourself a Merry Little Christmas · '), 2)
+        self.assertIn('Goodnight from your trackpad', result.stdout)
+
     def test_missing_file_argument(self):
         result = subprocess.run([BINARY, '--waveform'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 64)

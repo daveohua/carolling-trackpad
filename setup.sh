@@ -59,6 +59,8 @@ staged=$(mktemp "$dest/.nospeaker.XXXXXX")
 install -m 755 "$src/nospeaker" "$staged"
 mv -f "$staged" "$dest/nospeaker"
 staged=
+rm -rf "$tmp"
+trap - EXIT
 printf 'Installed %s\n' "$dest/nospeaker"
 
 if [ "$#" -gt 0 ]; then

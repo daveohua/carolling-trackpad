@@ -231,7 +231,9 @@ def main():
     parser.add_argument('output', type=Path, help='output stem, without an extension')
     parser.add_argument('--flite', default='flite', help='path to Flite executable')
     parser.add_argument('--transpose', type=int, help='override the score transposition in semitones')
-    parser.add_argument('--la', action='store_true', help='sing one la per MIDI note instead of the lyrics')
+    style = parser.add_mutually_exclusive_group()
+    style.add_argument('--la', action='store_true', help='sing one la per MIDI note instead of the lyrics')
+    style.add_argument('--notes-only', action='store_true', help='write the note score and MIDI without synthesizing audio')
     args = parser.parse_args()
     score = json.loads(args.score.read_text())
     if args.transpose is not None:
@@ -240,10 +242,10 @@ def main():
     if args.la:
         line = la_line(line)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    duration = write_wave(args.output.with_suffix('.wav'), line, args.flite)
+    duration = line[-1].end if args.notes_only else write_wave(args.output.with_suffix('.wav'), line, args.flite)
     write_midi(args.output.with_suffix('.mid'), line)
     write_notes(args.output.with_suffix('.notes'), line)
-    print(f'{args.output}: {sum(len(s.notes) for s in line)} notes, {len(line)} syllables, {duration:.2f} s')
+    print(f'{args.output}: {sum(len(s.notes) for s in line)} notes, {duration:.2f} s')
 
 
 if __name__ == '__main__':

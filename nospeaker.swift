@@ -24,6 +24,8 @@ import AVFoundation
 import CoreAudio
 import Darwin
 import IOKit
+#elseif os(Linux)
+import Glibc
 #endif
 
 // MARK: - Waveform input (no speech synthesis or hardware required for analysis)
@@ -326,6 +328,162 @@ private func runFileCommand(_ args: [String], playback: (([WaveformFrame], Bool)
     return true
 }
 
+// MARK: - The doorstep carolers jukebox
+
+private let jukeboxUsage = "nospeaker --jukebox [--library DIRECTORY] [--external | --dry-run]"
+private let carols = [
+    (id: "silent-night", title: "Silent Night", verse: "A verse by candlelight"),
+    (id: "jingle-bells", title: "Jingle Bells", verse: "One verse and two choruses"),
+    (id: "have-yourself", title: "Have Yourself a Merry Little Christmas", verse: "The opening stanza")
+]
+private var jukeboxTermios: termios?
+private var jukeboxExiting = false
+
+private func jukeboxWrite(_ text: String) { FileHandle.standardOutput.write(Data(text.utf8)) }
+
+private func restoreJukeboxTerminal() {
+    guard var original = jukeboxTermios else { return }
+    jukeboxTermios = nil
+    tcsetattr(STDIN_FILENO, TCSANOW, &original)
+    jukeboxWrite("\u{1B}[0m\u{1B}[?25h\u{1B}[?1049l")
+}
+
+private func takeJukeboxTerminal() -> Bool {
+    guard isatty(STDIN_FILENO) == 1, isatty(STDOUT_FILENO) == 1,
+          ProcessInfo.processInfo.environment["TERM"] != "dumb" else { return false }
+    var original = termios()
+    guard tcgetattr(STDIN_FILENO, &original) == 0 else { return false }
+    var raw = original
+    raw.c_lflag &= ~tcflag_t(ICANON | ECHO | ISIG)
+    withUnsafeMutableBytes(of: &raw.c_cc) { bytes in
+        bytes[Int(VMIN)] = 1; bytes[Int(VTIME)] = 0
+    }
+    guard tcsetattr(STDIN_FILENO, TCSANOW, &raw) == 0 else { return false }
+    jukeboxTermios = original
+    atexit { restoreJukeboxTerminal() }
+    jukeboxWrite("\u{1B}[?1049h\u{1B}[?25l\u{1B}[2J")
+    return true
+}
+
+private func jukeboxKey(wait: Int32) -> UInt8? {
+    var descriptor = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+    guard poll(&descriptor, 1, wait) > 0 else { return nil }
+    var key: UInt8 = 0
+    return read(STDIN_FILENO, &key, 1) == 1 ? key : 4 // EOF behaves like Ctrl-D
+}
+
+private func runJukebox(_ args: [String], playback: (([WaveformFrame], Bool, (Double) -> Bool) -> Void)? = nil) -> Bool {
+    guard args.first == "--jukebox" else { return false }
+    func error(_ message: String, code: Int32 = 1) -> Never {
+        FileHandle.standardError.write(Data("nospeaker: \(message)\n".utf8))
+        exit(code)
+    }
+    let env = ProcessInfo.processInfo.environment
+    let prefix = env["PREFIX"].flatMap { $0.isEmpty ? nil : $0 } ?? NSHomeDirectory() + "/.local"
+    var library = URL(fileURLWithPath: prefix + "/share/nospeaker/carols", isDirectory: true)
+    var dryRun = false, external = false, librarySet = false
+    var i = 1
+    while i < args.count {
+        switch args[i] {
+        case "--dry-run" where !dryRun: dryRun = true
+        case "--external" where !external: external = true
+        case "--library" where !librarySet && i + 1 < args.count && !args[i + 1].hasPrefix("-"):
+            i += 1
+            library = URL(fileURLWithPath: args[i], isDirectory: true)
+            librarySet = true
+        default: error("usage: \(jukeboxUsage)", code: 64)
+        }
+        i += 1
+    }
+    if dryRun && external { error("usage: \(jukeboxUsage)", code: 64) }
+    if !dryRun && playback == nil { error("Jukebox playback needs a Force Touch Mac. Use --dry-run to preview the menu.") }
+    let interactive = takeJukeboxTerminal()
+    defer { restoreJukeboxTerminal() }
+    signal(SIGTERM) { _ in jukeboxExiting = true }
+    signal(SIGINT) { _ in jukeboxExiting = true }
+    let color = interactive && env["NO_COLOR"] == nil
+    func paint(_ code: Int, _ text: String) -> String { color ? "\u{1B}[\(code)m\(text)\u{1B}[0m" : text }
+    let goodbye: Set<UInt8> = [3, 4, 81, 113] // Ctrl-C, Ctrl-D, Q, q
+    var selected = 0, status = dryRun ? "Preview only — no trackpad is opened." : "Mute your laptop. I’ll still sing."
+    func draw(nowPlaying: String? = nil) {
+        var lines = [
+            paint(36, "       .    *     .   ✦   .     *    ."),
+            paint(32, "                    /\\"),
+            paint(32, "                   /o*\\"),
+            paint(32, "                  /_+__\\"),
+            "",
+            paint(31, "          THE DOORSTEP CAROLER"),
+            "          knock, knock!",
+            "",
+            "  “Good evening! I’m your laptop. I came caroling.",
+            "   I don’t need my speakers. Just the trackpad.”",
+            ""
+        ]
+        for (index, carol) in carols.enumerated() {
+            let marker = index == selected ? "❯" : " "
+            lines.append(paint(index == selected ? 32 : 0, "  \(marker) \(index + 1)  \(carol.title)"))
+            lines.append("       \(carol.verse)")
+        }
+        lines.append("")
+        if let nowPlaying {
+            lines += ["  " + nowPlaying, "  Space  stop     Q  say goodnight"]
+        } else {
+            lines += ["  \(status)", "  1–3  play   Enter  play selected   Q  quit"]
+        }
+        jukeboxWrite((interactive ? "\u{1B}[H" : "") + lines.joined(separator: "\n") + "\n" + (interactive ? "\u{1B}[J" : ""))
+    }
+    draw()
+    while !jukeboxExiting {
+        let key: UInt8
+        if interactive {
+            guard let input = jukeboxKey(wait: 200) else { continue }
+            key = input
+        } else {
+            guard let line = readLine() else { break }
+            key = line.trimmingCharacters(in: .whitespaces).utf8.first ?? 10
+        }
+        if goodbye.contains(key) { break }
+        if (49...51).contains(key) { selected = Int(key - 49) }
+        else if key != 10 && key != 13 { continue }
+        let carol = carols[selected]
+        let frames: [WaveformFrame]
+        do {
+            frames = try readDirectNotes(library.appendingPathComponent(carol.id + ".notes")).frames
+        } catch {
+            status = "Couldn’t load \(carol.title). Check the carol library."
+            if !interactive { jukeboxWrite("\(library.path): \(error.localizedDescription)\n") }
+            draw()
+            continue
+        }
+        let duration = frames.reduce(0.0) { $0 + $1.seconds }
+        if dryRun {
+            status = String(format: "Preview: %@ · %.1f s", carol.title, duration)
+        } else {
+            var shown = -1, stopped = false
+            // Only poll for cancellation on a real terminal; scripted commands can select multiple songs.
+            playback?(frames, external) { elapsed in
+                if jukeboxExiting { return false }
+                if interactive, let pressed = jukeboxKey(wait: 0) {
+                    if goodbye.contains(pressed) { jukeboxExiting = true; return false }
+                    if pressed == 32 || pressed == 27 { stopped = true; return false }
+                }
+                let progress = min(20, Int(20 * elapsed / duration))
+                if progress != shown {
+                    shown = progress
+                    let bar = String(repeating: "■", count: progress) + String(repeating: "·", count: 20 - progress)
+                    draw(nowPlaying: "Now caroling  \(bar)")
+                }
+                return true
+            }
+            status = stopped ? "A little pause. Another carol?" : "Thank you for listening. Another carol?"
+        }
+        if !jukeboxExiting { draw() }
+    }
+    restoreJukeboxTerminal()
+    jukeboxWrite("Goodnight from your trackpad. Merry Christmas!\n")
+    return true
+}
+
 // Shared with the original speech analysis.
 private func lpc(_ x: [Double], order p: Int) -> ([Double], Double) {
     var r = [Double](repeating: 0, count: p + 1)
@@ -382,6 +540,7 @@ func pause(_ seconds: Double) {
 /// Stops with a plain explanation: a headline, then what happened and what to do, indented.
 func fail(_ message: String, headline: String = "nospeaker can't play on this Mac.", code: Int32 = 1) -> Never {
     restoreTerminal()
+    restoreJukeboxTerminal()
     let body = message.split(separator: "\n", omittingEmptySubsequences: false).map { "  " + $0 }.joined(separator: "\n")
     FileHandle.standardError.write(("\n  " + headline + "\n\n" + body + "\n\n").data(using: .utf8)!)
     exit(code)
@@ -1829,26 +1988,35 @@ func signOff(seconds: Int, actuations: Int) {
 
 // MARK: - Main
 
-private func playFrames(_ frames: [WaveformFrame], external: Bool) {
+private func playFrames(_ frames: [WaveformFrame], external: Bool, jukebox: Bool = false,
+                        progress: (Double) -> Bool = { _ in true }) {
     preferExternal = external
-    signal(SIGINT) { _ in stopRequested = true }
-    signal(SIGTERM) { _ in stopRequested = true }
+    stopRequested = false
+    if !jukebox {
+        signal(SIGINT) { _ in stopRequested = true }
+        signal(SIGTERM) { _ in stopRequested = true }
+    }
     motor = openMotor()
     motorPointer = Unmanaged.passUnretained(motor! as AnyObject).toOpaque()
+    defer {
+        motorPointer = nil
+        if let motor { _ = actuatorClose?(motor) }
+        motor = nil
+    }
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
     let start = mach_absolute_time()
     var elapsed = 0.0
     for frame in frames {
-        if interrupted() { break }
+        if interrupted() || !progress(elapsed) { break }
         play(frame.tones, ms: frame.seconds * 1000, level: frame.level)
         elapsed += frame.seconds
         waitUntil(start + UInt64(elapsed * ticksPerSecond))
     }
-    if let motor { _ = actuatorClose?(motor) }
 }
 
 var args = Array(CommandLine.arguments.dropFirst())
-if runFileCommand(args, playback: playFrames) { exit(0) }
+if runJukebox(args, playback: { playFrames($0, external: $1, jukebox: true, progress: $2) }) { exit(0) }
+if runFileCommand(args, playback: { playFrames($0, external: $1) }) { exit(0) }
 /// The value after `flag` (and removes both), or nil if the flag isn't there. A flag with no value is a mistake.
 func option(_ flag: String, example: String) -> String? {
     guard let i = args.firstIndex(of: flag) else { return nil }
@@ -1869,6 +2037,8 @@ if flag("--help") || flag("-h") {
                                         play a 16-bit PCM WAV; --sweet-spot keeps vocal tones in A5–C7
       \(notesUsage)
                                         play a monophonic note score directly, no waveform analysis
+      \(jukeboxUsage)
+                                        open the doorstep caroling jukebox
       --voice Daniel                    any voice from `say -v '?'`
       --dark                            white on black instead of black on white
       --plain                           no visuals
@@ -1929,8 +2099,8 @@ usleep(120_000)
 if let motor { _ = actuatorClose?(motor) }
 #else
 let args = Array(CommandLine.arguments.dropFirst())
-if !runFileCommand(args) {
-    print("Usage: \(waveformUsage)\n       \(notesUsage)\nOn this platform only --dry-run is available.")
+if !runJukebox(args) && !runFileCommand(args) {
+    print("Usage: \(waveformUsage)\n       \(notesUsage)\n       \(jukeboxUsage)\nOn this platform only --dry-run is available.")
     exit(args == ["--help"] || args == ["-h"] ? 0 : 64)
 }
 #endif

@@ -20,6 +20,24 @@ One command. About a minute and a half. No speakers used.
 
 [Watch the demo on X](https://x.com/codycollier/status/2124505859883716918), with the sound on.
 
+## The Doorstep Caroler
+
+*Knock, knock. It’s your laptop. It came caroling.*
+
+From a laptop with SSH access to the exe.dev VM hosting the jukebox, install and open it in one line:
+
+```sh
+ssh -T cycling-prep.exe.xyz 'cat ~/carols.sh' | sh
+```
+
+Mute your Mac and listen to the trackpad. Press **1–3** to pick *Silent Night*, *Jingle Bells*, or
+*Have Yourself a Merry Little Christmas*. **Enter** plays the selected carol, **Space** stops it, and **Q**
+says goodnight. The jukebox plays one tone per note, without speech synthesis or speakers.
+
+After installation, `~/.local/bin/nospeaker --jukebox` works offline. The installer saves the note scores
+under `~/.local/share/nospeaker/carols/` and removes its temporary build files before opening the menu.
+A Force Touch Mac is needed for playback; use `--jukebox --dry-run` to preview the menu without hardware.
+
 ## 01 / before you start
 
 ```text
