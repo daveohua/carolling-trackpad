@@ -1191,6 +1191,7 @@ func sayAnything() {
 // MARK: - Terminal
 
 var savedTermios = termios()
+private var carolInputFD: Int32 = -1
 var terminalTaken = false
 /// Where the show draws. While it runs, stdout and stderr point at /dev/null, because MultitouchSupport
 /// prints its own debug lines ("Recognized family…") when touch tracking starts.
@@ -1222,15 +1223,35 @@ func out(_ s: String) {
         }
     }
 }
-func takeTerminal(mouse: Bool = true) {
-    terminalTaken = true
-    silenceOthers()
-    tcgetattr(STDIN_FILENO, &savedTermios)
+func takeTerminal(mouse: Bool = true, nonblockingInput: Bool = false) -> Bool {
+    guard tcgetattr(STDIN_FILENO, &savedTermios) == 0 else { return false }
     var t = savedTermios
     t.c_lflag &= ~tcflag_t(ICANON | ECHO)
-    tcsetattr(STDIN_FILENO, TCSANOW, &t)
+    if nonblockingInput {
+        // Use a separate open file description: stdin and stdout can share
+        // flags, and only the keyboard reads should be nonblocking.
+        let flags = O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC
+        if let tty = ttyname(STDIN_FILENO) {
+            carolInputFD = open(tty, flags)
+        } else {
+            carolInputFD = open("/dev/tty", flags)
+        }
+        guard carolInputFD >= 0 else { return false }
+    }
+    guard tcsetattr(STDIN_FILENO, TCSANOW, &t) == 0 else {
+        closeCarolInput()
+        return false
+    }
+    terminalTaken = true
+    silenceOthers()
     let tracking = mouse ? "\u{1B}[?1000h\u{1B}[?1002h\u{1B}[?1006h" : ""
     out("\u{1B}[?1049h\u{1B}[?25l" + tracking + fillScreen())
+    return true
+}
+private func closeCarolInput() {
+    guard carolInputFD >= 0 else { return }
+    close(carolInputFD)
+    carolInputFD = -1
 }
 func restoreTerminal() {
     guard terminalTaken else { return }
@@ -1238,6 +1259,7 @@ func restoreTerminal() {
     out("\u{1B}[?1006l\u{1B}[?1002l\u{1B}[?1000l\u{1B}[0m\u{1B}[2J\u{1B}[?25h\u{1B}[?1049l")
     unsilence()
     tcsetattr(STDIN_FILENO, TCSANOW, &savedTermios)
+    closeCarolInput()
 }
 /// Paints the whole terminal in the theme's background (not just the show's 80×24 block), so the show sits
 /// centred on one page however big the window is.
@@ -1765,9 +1787,9 @@ func startRenderer() {
 }
 func stopRenderer() { renderRunning = false; usleep(60_000) }
 
-/// True when a byte is ready on stdin within `ms` milliseconds.
-func waitForInput(ms: Int) -> Bool {
-    var fds = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+/// True when the input descriptor signals an event within `ms` milliseconds.
+func waitForInput(ms: Int, fd: Int32 = STDIN_FILENO) -> Bool {
+    var fds = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
     return poll(&fds, 1, Int32(ms)) > 0
 }
 
@@ -1833,10 +1855,11 @@ func startKeys() {
 
 // MARK: - The show
 
-func show(visuals: Bool) {
-    let say = { (s: String) in if !visuals { print(s) } }
+func show(visuals requested: Bool) {
     live { $0.started = now() }
-    if visuals { takeTerminal(); startKeys(); startRenderer() }
+    let visuals = requested && takeTerminal()
+    let say = { (s: String) in if !visuals { print(s) } }
+    if visuals { startKeys(); startRenderer() }
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
 
     // 1. Intro: what's about to happen, while the voice is prepared (a real loading bar).
@@ -1999,9 +2022,12 @@ private enum CarolKey { case choose(Int), move(Int), enter, space, escape, quit 
 
 private func carolKey(wait: Int) -> CarolKey? {
     func byte(wait: Int) -> UInt8? {
-        guard waitForInput(ms: wait) else { return nil }
+        if wait > 0 && !waitForInput(ms: wait, fd: carolInputFD) { return nil }
         var c: UInt8 = 0
-        return read(STDIN_FILENO, &c, 1) == 1 ? c : 4
+        let count = read(carolInputFD, &c, 1)
+        if count == 1 { return c }
+        if count == 0 || errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR { return nil }
+        return 4
     }
     switch byte(wait: wait) {
     case 3, 4, 81, 113: return .quit
@@ -2009,9 +2035,11 @@ private func carolKey(wait: Int) -> CarolKey? {
     case 32: return .space
     case let c? where (49...51).contains(c): return .choose(Int(c - 49))
     case 27:
-        guard let next = byte(wait: 20) else { return .escape }
+        // When playing, do not wait for escape-sequence bytes either.
+        let continuationWait = min(wait, 20)
+        guard let next = byte(wait: continuationWait) else { return .escape }
         if next == 91 || next == 79 {
-            switch byte(wait: 20) {
+            switch byte(wait: continuationWait) {
             case 65: return .move(-1)
             case 66: return .move(1)
             default: break
@@ -2036,7 +2064,7 @@ private func showCarols(library: URL, external: Bool) -> Bool {
     defer { disconnectPlayback() }
     atexit { restoreTerminal() }
     applyTheme(light: false)
-    takeTerminal(mouse: false)
+    guard takeTerminal(mouse: false, nonblockingInput: true) else { return false }
     defer { restoreTerminal() }
     let cv = Canvas()
     let green: UInt8 = 115, red: UInt8 = 210, gold: UInt8 = 222
