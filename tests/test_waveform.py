@@ -144,6 +144,15 @@ class WaveformCommandTest(unittest.TestCase):
         listing = subprocess.run([BINARY, '--list-carols'], capture_output=True, text=True, check=True)
         self.assertIn('jingle-bells\tJingle Bells', listing.stdout)
 
+    def test_bundled_carols_play_without_the_optional_score(self):
+        library = Path(__file__).resolve().parents[1] / 'carols'
+        result = subprocess.run([BINARY, '--jukebox', '--library', library, '--dry-run'],
+                                input='1\n2\n3\nq\n', capture_output=True, text=True, check=True)
+        self.assertIn('Preview: Silent Night', result.stdout)
+        self.assertIn('Preview: Jingle Bells', result.stdout)
+        self.assertIn('Have Yourself a Merry Little Christmas (score not installed)', result.stdout)
+        self.assertIn('supply your own have-yourself.notes', result.stderr)
+
     def test_missing_file_argument(self):
         result = subprocess.run([BINARY, '--waveform'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 64)

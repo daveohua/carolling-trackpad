@@ -389,18 +389,29 @@ private func runCarols(_ args: [String], playback: (([WaveformFrame], Bool) -> I
                 print(String(format: "Preview: %@ · %.1f s · %d notes", carol.title, duration, count))
                 return 0
             }
-            print("Caroling: \(carol.title) · \(count) notes · trackpad only")
+            print("Carolling: \(carol.title) · \(count) notes · trackpad only")
             fflush(stdout)
             return playback?(frames, external) ?? 1
         } catch let failure {
-            let detail = FileManager.default.fileExists(atPath: url.path) ? failure.localizedDescription : "Score not installed; run the carols installer."
+            let detail: String
+            if FileManager.default.fileExists(atPath: url.path) {
+                detail = failure.localizedDescription
+            } else if carol.id == "have-yourself" {
+                detail = "Score not installed; supply your own have-yourself.notes in the carol library."
+            } else {
+                detail = "Score not installed; run the carols installer."
+            }
             FileHandle.standardError.write(Data("nospeaker: \(url.path): \(detail)\n".utf8))
             return 1
         }
     }
     if direct { exit(playSelection()) }
-    print("THE DOORSTEP CAROLER\nKnock, knock. It’s your laptop. I came caroling.\n")
-    for (index, carol) in carols.enumerated() { print("  \(index + 1)  \(carol.title)") }
+    print("THE DOORSTEP CAROLER\nKnock, knock. It’s your laptop. I came carolling.\n")
+    for (index, carol) in carols.enumerated() {
+        let path = library.appendingPathComponent(carol.id + ".notes").path
+        let label = FileManager.default.fileExists(atPath: path) ? "" : " (score not installed)"
+        print("  \(index + 1)  \(carol.title)\(label)")
+    }
     print(dryRun ? "\nPreview only. Enter a song number or Q to quit." : "\nMute your Mac. Enter a song number or Q to quit.")
     fflush(stdout)
     while let line = readLine() {
@@ -2032,7 +2043,7 @@ private func showCarols(library: URL, external: Bool) -> Bool {
     let door = ["       *       ", "    .-----.    ", "  .'  (_)  '.  ", "  |   /_\\   |  ", "  |   \\_/   |  ", "  |       o |  ", "  |  .---.  |  ", "  |  '---'  |  ", " _|_________|_ ", "'-------------'"]
     var previousSize: (Int, Int)?
     var selected = 0
-    var status = "I came caroling. Mute your Mac and put me on a table."
+    var status = "I came carolling. Mute your Mac and put me on a table."
     func draw(elapsed: Double? = nil, duration: Double = 0, hz: Double? = nil, run: MotorRun = MotorRun()) {
         let size = terminalSize()
         var prefix = ""
@@ -2051,10 +2062,12 @@ private func showCarols(library: URL, external: Bool) -> Bool {
         for (i, line) in door.enumerated() { cv.text(7, 9 + i, line, i == 0 ? gold : green) }
         for (i, carol) in carols.enumerated() {
             let y = 9 + 3 * i
-            let duration = (try? scores[i].get().duration).map { String(format: "%.0fs", $0) } ?? "—"
+            let description = (try? scores[i].get().duration).map {
+                "\(carol.verse)  ·  \(String(format: "%.0fs", $0))"
+            } ?? "Score unavailable"
             cv.text(26, y, i == selected ? "›" : " ", red, bold: true)
             cv.text(29, y, "\(i + 1)  \(carol.title)", i == selected ? inkC : midC, bold: i == selected)
-            cv.text(32, y + 1, "\(carol.verse)  ·  \(duration)", dimC)
+            cv.text(32, y + 1, description, dimC)
         }
         if let elapsed {
             let steps = min(20, Int(20 * elapsed / max(0.001, duration)))
@@ -2098,7 +2111,9 @@ private func showCarols(library: URL, external: Bool) -> Bool {
                 status = (paused ? "Paused. " : "Merry Christmas. ") + run.summary + "."
             }
         } catch {
-            status = "Couldn’t read \(carols[selected].id). Re-run the carols installer."
+            let id = carols[selected].id
+            status = id == "have-yourself" ? "Couldn’t read the optional have-yourself.notes score."
+                : "Couldn’t read \(id). Re-run the carols installer."
         }
         if !stopRequested { draw() }
     }
@@ -2131,7 +2146,7 @@ if flag("--help") || flag("-h") {
       \(notesUsage)
                                         play a monophonic note score directly, no waveform analysis
       \(jukeboxUsage)
-                                        open the doorstep caroling jukebox
+                                        open the doorstep carolling jukebox
       \(carolUsage)
                                         play one carol directly (--list-carols shows IDs)
       --voice Daniel                    any voice from `say -v '?'`

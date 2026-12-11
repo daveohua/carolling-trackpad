@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build and install this source version (the upstream play.sh installs a release).
+# Build and install the fork and its bundled carol scores.
 set -eu
 
 fail() {
@@ -8,7 +8,7 @@ fail() {
 }
 
 repo=
-ref=waveform-input
+ref=main
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --repo|--ref)
@@ -38,6 +38,7 @@ trap 'exit 143' TERM
 src="$tmp/src"
 if [ -n "$repo" ]; then
     git clone --depth 1 --branch "$ref" -- "$repo" "$src"
+    local_src=$src
 else
     local_src=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
     [ -f "$local_src/nospeaker.swift" ] && [ -f "$local_src/build.sh" ] || \
@@ -53,8 +54,22 @@ else
     swiftc -O "$src/nospeaker.swift" -o "$src/nospeaker"
 fi
 
-dest="${PREFIX:-$HOME/.local}/bin"
+prefix=${PREFIX:-$HOME/.local}
+dest="$prefix/bin"
+share="$prefix/share/nospeaker"
 mkdir -p "$dest"
+for score in "$local_src/carols/"*.notes; do
+    [ -f "$score" ] || continue
+    mkdir -p "$share/carols"
+    install -m 644 "$score" "$share/carols/"
+done
+if [ -d "$share/carols" ] && [ -f "$local_src/carols/SCORES.md" ]; then
+    install -m 644 "$local_src/carols/SCORES.md" "$share/carols/"
+fi
+if [ -f "$local_src/LICENSE" ]; then
+    mkdir -p "$share"
+    install -m 644 "$local_src/LICENSE" "$share/"
+fi
 staged=$(mktemp "$dest/.nospeaker.XXXXXX")
 install -m 755 "$src/nospeaker" "$staged"
 mv -f "$staged" "$dest/nospeaker"
