@@ -2,7 +2,7 @@
 
 **Knock, knock. It’s your laptop. It came carolling.**
 
-Carolling Trackpad turns a Mac’s Force Touch trackpad into a tiny jukebox. It drives the haptic motor to play the melody through the glass, not through the speakers. *Silent Night* and *Jingle Bells* are included and work offline once installed.
+Carolling Trackpad turns a Mac’s Force Touch trackpad into a tiny jukebox. It drives the haptic motor to play the melody through the trackpad, not through the speakers. *Silent Night* and *Jingle Bells*.
 
 ## Install and play on a Mac
 
