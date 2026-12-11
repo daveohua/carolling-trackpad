@@ -14,7 +14,7 @@ Download `carols.sh` from the [latest GitHub release](https://github.com/daveohu
 sh ./carols.sh
 ```
 
-The installer builds locally from the bundled source, installs `~/.local/bin/nospeaker` and the scores in `~/.local/share/nospeaker/carols/`, and opens **The Doorstep Caroler**. No Git checkout, VM access, or administrator privileges are needed. Reinstalling replaces `nospeaker` and the bundled scores. Use `sh ./carols.sh --install-only` to install without opening the menu.
+The installer builds locally from the bundled source, installs `~/.local/bin/nospeaker` and the scores in `~/.local/share/nospeaker/carols/`, and opens **The Doorstep Caroller**. No Git checkout, VM access, or administrator privileges are needed. Reinstalling replaces `nospeaker` and the bundled scores. Use `sh ./carols.sh --install-only` to install without opening the menu.
 
 Mute your Mac and put it on a table. In a terminal at least 80×24, press **1** for *Silent Night* or **2** for *Jingle Bells*, or use the **arrow keys** and **Enter**. **Space** stops playback and **Q** quits. Smaller terminals use a line menu: type a number or `q` and press **Enter**.
 
@@ -43,8 +43,8 @@ cd carolling-trackpad
 To install somewhere else, set `PREFIX` for both installation and playback so the CLI finds the scores:
 
 ```sh
-PREFIX="$HOME/caroler" ./setup.sh
-PREFIX="$HOME/caroler" "$HOME/caroler/bin/nospeaker" --jukebox
+PREFIX="$HOME/caroller" ./setup.sh
+PREFIX="$HOME/caroller" "$HOME/caroller/bin/nospeaker" --jukebox
 ```
 
 To generate the same standalone source installer used by the release:
@@ -68,4 +68,4 @@ Waveform input accepts 16-bit PCM WAV (1–192 kHz) and approximates it using up
 
 ## Credits
 
-The Doorstep Caroler and this fork are by David Ohuabunwa, built on Cody Collier’s [NO SPEAKER](https://github.com/os6/nospeaker). See the [MIT license](LICENSE) and [score credits](carols/SCORES.md).
+The Doorstep Caroller and this fork are by David Ohuabunwa, built on Cody Collier’s [NO SPEAKER](https://github.com/os6/nospeaker). See the [MIT license](LICENSE) and [score credits](carols/SCORES.md).

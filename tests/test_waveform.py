@@ -122,7 +122,7 @@ class WaveformCommandTest(unittest.TestCase):
         result = subprocess.run([BINARY, '--jukebox', '--dry-run', '--library', self.wav.parent],
                                 input='1\n2\n\nq\n', capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('THE DOORSTEP CAROLER', result.stdout)
+        self.assertIn('THE DOORSTEP CAROLLER', result.stdout)
         self.assertIn('Preview: Silent Night · ', result.stdout)
         self.assertEqual(result.stdout.count('Preview: Jingle Bells · '), 2)
         self.assertIn('Goodnight from your trackpad', result.stdout)
@@ -135,7 +135,7 @@ class WaveformCommandTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Preview: Jingle Bells', result.stdout)
         self.assertIn('2 notes', result.stdout)
-        self.assertNotIn('DOORSTEP CAROLER', result.stdout)
+        self.assertNotIn('DOORSTEP CAROLLER', result.stdout)
         missing = subprocess.run([BINARY, '--carol', 'silent-night', '--library', library, '--dry-run'],
                                  capture_output=True, text=True)
         self.assertNotEqual(missing.returncode, 0)

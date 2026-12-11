@@ -329,7 +329,7 @@ private func runFileCommand(_ args: [String], playback: (([WaveformFrame], Bool)
     return true
 }
 
-// MARK: - The doorstep carolers jukebox
+// MARK: - The doorstep caroller's jukebox
 
 private let jukeboxUsage = "nospeaker --jukebox [--plain] [--library DIRECTORY] [--external | --dry-run]"
 private let carolUsage = "nospeaker --carol ID [--library DIRECTORY] [--external | --dry-run]"
@@ -399,7 +399,7 @@ private func runCarols(_ args: [String], playback: (([WaveformFrame], Bool) -> I
         }
     }
     if direct { exit(playSelection()) }
-    print("THE DOORSTEP CAROLER\nKnock, knock. It’s your laptop. I came carolling.\n")
+    print("THE DOORSTEP CAROLLER\nKnock, knock. It’s your laptop. I came carolling.\n")
     for (index, carol) in carols.enumerated() {
         let path = library.appendingPathComponent(carol.id + ".notes").path
         let label = FileManager.default.fileExists(atPath: path) ? "" : " (score not installed)"
@@ -2077,7 +2077,7 @@ private func showCarols(library: URL, external: Bool) -> Bool {
         }
         cv.clear()
         cv.centered(1, "·  NO SPEAKER  /  CHRISTMAS EDITION  ·", gold)
-        cv.centered(3, "T H E   D O O R S T E P   C A R O L E R", inkC, bold: true)
+        cv.centered(3, "T H E   D O O R S T E P   C A R O L L E R", inkC, bold: true)
         cv.centered(5, "Knock, knock. It’s your laptop.", bodyC)
         cv.text(5, 7, String(repeating: "─", count: 70), ruleC)
         for (i, line) in door.enumerated() { cv.text(7, 9 + i, line, i == 0 ? gold : green) }
