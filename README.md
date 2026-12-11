@@ -6,65 +6,21 @@ Carolling Trackpad turns a Mac’s Force Touch trackpad into a tiny jukebox. It 
 
 ## Install and play on a Mac
 
-You’ll need a Force Touch MacBook or a compatible Magic Trackpad, macOS 12 or later (Intel Macs may need macOS 13 when building with just the Command Line Tools), and Swift 5.7 or later from Xcode or the Command Line Tools. If you don’t have the tools yet, run `xcode-select --install` and wait for it to finish.
-
-Download `carols.sh` from the [latest GitHub release](https://github.com/daveohua/carolling-trackpad/releases/latest). Run it from the directory you saved it in:
+You’ll need a Force Touch MacBook or a compatible Magic Trackpad, macOS 12 or later. Run the following command in the terminal to run the latest release binary:
 
 ```sh
-sh ./carols.sh
+curl -fsSL https://github.com/daveohua/carolling-trackpad/releases/latest/download/play-carols.sh | sh
 ```
-
-The installer builds locally from the bundled source, installs `~/.local/bin/nospeaker` and the scores in `~/.local/share/nospeaker/carols/`, and opens **The Doorstep Caroller**. No Git checkout, VM access, or administrator privileges are needed. Reinstalling replaces `nospeaker` and the bundled scores. Use `sh ./carols.sh --install-only` to install without opening the menu.
-
-Mute your Mac and put it on a table. In a terminal at least 80×24, press **1** for *Silent Night* or **2** for *Jingle Bells*, or use the **arrow keys** and **Enter**. **Space** stops playback and **Q** quits. Smaller terminals use a line menu: type a number or `q` and press **Enter**.
-
-## Replay offline
-
-```sh
-~/.local/bin/nospeaker --jukebox
-~/.local/bin/nospeaker --carol jingle-bells
-~/.local/bin/nospeaker --list-carols
-```
-
-- Add `--external` to use a compatible Force Touch Magic Trackpad rather than the built-in one.
-- Add `--plain` to `--jukebox` for the line menu, or `--dry-run` to preview timing and note counts without opening a trackpad.
-
-On Linux with Swift 5.7 or newer, the same installer builds a preview-only CLI. Use `--dry-run` with playback commands after installation. The trackpad playback path uses Apple’s private `MultitouchSupport` framework, so hardware and macOS compatibility can vary.
 
 ## Build from source
 
+You can also build and run from source by cloning the repo and running the build script:
+
 ```sh
 git clone https://github.com/daveohua/carolling-trackpad.git
-cd carolling-trackpad
-./setup.sh
-~/.local/bin/nospeaker --carol silent-night --dry-run
+./build.sh
+./nospeaker
 ```
-
-To install somewhere else, set `PREFIX` for both installation and playback so the CLI finds the scores:
-
-```sh
-PREFIX="$HOME/caroller" ./setup.sh
-PREFIX="$HOME/caroller" "$HOME/caroller/bin/nospeaker" --jukebox
-```
-
-To generate the same standalone source installer used by the release:
-
-```sh
-mkdir -p dist
-./make-installer.sh --jukebox > dist/carols.sh
-```
-
-## Bring your own melody or audio
-
-```sh
-~/.local/bin/nospeaker --notes melody.notes --dry-run
-~/.local/bin/nospeaker --waveform audio.wav --dry-run
-~/.local/bin/nospeaker --waveform voice.wav --sweet-spot --dry-run
-```
-
-A `.notes` score contains one `start-ms duration-ms MIDI-note` row per note (for example, `0 300 81` plays A5 for 300 ms). Times are measured from the start of the score and notes must be ordered and nonoverlapping. See the [carol renderer](carols/README.md) for generating scores or sung WAVs from MIDI.
-
-Waveform input accepts 16-bit PCM WAV (1–192 kHz) and approximates it using up to three tones at a time. `--formants` favors two vocal resonances; `--sweet-spot` folds those resonances into the motor’s singing register. On a Force Touch Mac, omit `--dry-run` to play through the glass. Running `nospeaker` with no arguments still opens the original show on macOS.
 
 ## Credits
 
