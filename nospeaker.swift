@@ -335,8 +335,7 @@ private let jukeboxUsage = "nospeaker --jukebox [--plain] [--library DIRECTORY] 
 private let carolUsage = "nospeaker --carol ID [--library DIRECTORY] [--external | --dry-run]"
 private let carols = [
     (id: "silent-night", title: "Silent Night", verse: "One verse"),
-    (id: "jingle-bells", title: "Jingle Bells", verse: "Verse and chorus"),
-    (id: "have-yourself", title: "Have Yourself a Merry Little Christmas", verse: "Opening stanza")
+    (id: "jingle-bells", title: "Jingle Bells", verse: "Verse and chorus")
 ]
 
 private func runCarols(_ args: [String], playback: (([WaveformFrame], Bool) -> Int32)? = nil,
@@ -393,14 +392,8 @@ private func runCarols(_ args: [String], playback: (([WaveformFrame], Bool) -> I
             fflush(stdout)
             return playback?(frames, external) ?? 1
         } catch let failure {
-            let detail: String
-            if FileManager.default.fileExists(atPath: url.path) {
-                detail = failure.localizedDescription
-            } else if carol.id == "have-yourself" {
-                detail = "Score not installed; supply your own have-yourself.notes in the carol library."
-            } else {
-                detail = "Score not installed; run the carols installer."
-            }
+            let detail = FileManager.default.fileExists(atPath: url.path)
+                ? failure.localizedDescription : "Score not installed; run the carols installer."
             FileHandle.standardError.write(Data("nospeaker: \(url.path): \(detail)\n".utf8))
             return 1
         }
@@ -2033,7 +2026,7 @@ private func carolKey(wait: Int) -> CarolKey? {
     case 3, 4, 81, 113: return .quit
     case 10, 13: return .enter
     case 32: return .space
-    case let c? where (49...51).contains(c): return .choose(Int(c - 49))
+    case let c? where carols.indices.contains(Int(c) - 49): return .choose(Int(c) - 49)
     case 27:
         // When playing, do not wait for escape-sequence bytes either.
         let continuationWait = min(wait, 20)
@@ -2106,7 +2099,7 @@ private func showCarols(library: URL, external: Bool) -> Bool {
         } else {
             cv.centered(20, String(status.prefix(76)), status.hasPrefix("Could") || status.hasPrefix("No actuation") ? red : bodyC)
         }
-        cv.centered(22, elapsed == nil ? "↑ ↓ select  ·  Enter or 1–3 play  ·  Q goodnight" : "Space stop  ·  Q goodnight  ·  No speakers used", dimC)
+        cv.centered(22, elapsed == nil ? "↑ ↓ select  ·  Enter or 1–\(carols.count) play  ·  Q goodnight" : "Space stop  ·  Q goodnight  ·  No speakers used", dimC)
         out(prefix + cv.changes(originX: (size.w - 80) / 2, originY: (size.h - 24) / 2))
     }
     draw()
@@ -2139,9 +2132,7 @@ private func showCarols(library: URL, external: Bool) -> Bool {
                 status = (paused ? "Paused. " : "Merry Christmas. ") + run.summary + "."
             }
         } catch {
-            let id = carols[selected].id
-            status = id == "have-yourself" ? "Couldn’t read the optional have-yourself.notes score."
-                : "Couldn’t read \(id). Re-run the carols installer."
+            status = "Couldn’t read \(carols[selected].id). Re-run the carols installer."
         }
         if !stopRequested { draw() }
     }

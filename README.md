@@ -28,7 +28,6 @@ Mute your Mac and put it on a table. In a terminal at least 80×24, press **1** 
 
 - Add `--external` to use a compatible Force Touch Magic Trackpad rather than the built-in one.
 - Add `--plain` to `--jukebox` for the line menu, or `--dry-run` to preview timing and note counts without opening a trackpad.
-- The third slot, *Have Yourself a Merry Little Christmas*, is optional. If you have a score you can use, save it as `have-yourself.notes` alongside the bundled scores or in a directory passed with `--library DIRECTORY`. See the [score format](#bring-your-own-melody-or-audio) and [score credits](carols/SCORES.md).
 
 On Linux with Swift 5.7 or newer, the same installer builds a preview-only CLI. Use `--dry-run` with playback commands after installation. The trackpad playback path uses Apple’s private `MultitouchSupport` framework, so hardware and macOS compatibility can vary.
 

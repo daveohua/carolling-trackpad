@@ -58,7 +58,8 @@ prefix=${PREFIX:-$HOME/.local}
 dest="$prefix/bin"
 share="$prefix/share/nospeaker"
 mkdir -p "$dest"
-for score in "$local_src/carols/"*.notes; do
+for carol in silent-night jingle-bells; do
+    score="$local_src/carols/$carol.notes"
     [ -f "$score" ] || continue
     mkdir -p "$share/carols"
     install -m 644 "$score" "$share/carols/"

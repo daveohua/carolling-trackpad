@@ -29,9 +29,6 @@ if [ "$mode" = --jukebox ]; then
     for carol in silent-night jingle-bells; do
         cp "$1/$carol.notes" "$tmp/carols/"
     done
-    if [ "$1" != "$src/carols" ] && [ -f "$1/have-yourself.notes" ]; then
-        cp "$1/have-yourself.notes" "$tmp/carols/"
-    fi
     cp "$src/carols/SCORES.md" "$tmp/carols/"
     set -- carols
 elif [ "$mode" = --notes ]; then

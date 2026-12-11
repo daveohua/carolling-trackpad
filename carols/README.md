@@ -27,8 +27,7 @@ only need Flite and the Python packages on the machine doing the rendering.
 The [Silent Night MIDI](https://www.classicalmidi.co.uk/music2/2716silentnightholy.mid) and
 [Jingle Bells MIDI](https://www.classicalmidi.co.uk/music2/2775jinglebells.mid) are sequenced by B.S. Lengton.
 The similarly named `3183xmas3.mid` is Katsuhiro Oguri's arrangement of *O Holy Night*, not *Silent Night*.
-The [Have Yourself a Merry Little Christmas MIDI](https://www.classicalmidi.co.uk/music3/3182xmas1.mid) is
-arranged and performed by Katsuhiro Oguri. The source MIDI files and generated WAVs are not checked in.
+The source MIDI files and generated WAVs are not checked in.
 
 ## Compare direct notes with “la”
 
