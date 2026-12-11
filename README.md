@@ -24,4 +24,4 @@ git clone https://github.com/daveohua/carolling-trackpad.git
 
 ## Credits
 
-The Doorstep Caroller and this fork are by David Ohuabunwa, built on Cody Collier’s [NO SPEAKER](https://github.com/os6/nospeaker). See the [MIT license](LICENSE) and [score credits](carols/SCORES.md).
+This project is built on Cody Collier’s [NO SPEAKER](https://github.com/os6/nospeaker). See the [MIT license](LICENSE) and [score credits](carols/SCORES.md).
